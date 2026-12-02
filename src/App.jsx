@@ -24,7 +24,14 @@ import {
   updateTaskLabels,
 } from './api/todoist'
 import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES, rankTasks } from './lib/scoring'
-import { DEFAULT_HOLD_LABELS, DEFAULT_LEAD_TIMES, leadInfo, normalizeHoldLabels, normalizeLeadTimes } from './lib/leadTime'
+import {
+  DEFAULT_HOLD_LABELS,
+  DEFAULT_LEAD_TIMES,
+  leadInfo,
+  normalizeHoldLabels,
+  normalizeLeadTimes,
+  withoutHoldLabels,
+} from './lib/leadTime'
 import { DEFAULT_ASSIGNMENT_MODE, passesAssignmentFilter } from './lib/assignment'
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
 import TokenGate from './components/TokenGate'
@@ -32,6 +39,7 @@ import SettingsPanel from './components/SettingsPanel'
 import TaskTable from './components/TaskTable'
 import UpNext, { UP_NEXT_DROPPABLE_ID } from './components/UpNext'
 import SectionToggle from './components/SectionToggle'
+import DropSection from './components/DropSection'
 
 // A local hint for the order of tasks that carry the Up Next label — the
 // label alone decides membership, so ids here for unlabeled tasks are ignored.
@@ -42,13 +50,15 @@ const LEAD_TIMES_KEY = 'topdoist:leadTimes'
 const HOLD_LABELS_KEY = 'topdoist:holdLabels'
 // Label bonuses were replaced by lead times; the old setting is cleared on load.
 const LEGACY_LABEL_BONUSES_KEY = 'topdoist:labelBonuses'
-// Which sections are expanded. Up Next and Tasks start open; Not yet closed.
+// Which sections are expanded. Up Next and Tasks start open; On hold and
+// Not yet closed.
 const SECTION_OPEN_KEYS = {
   upNext: 'topdoist:upNextOpen',
   ranked: 'topdoist:rankedOpen',
+  onHold: 'topdoist:onHoldOpen',
   notYet: 'topdoist:notYetOpen',
 }
-const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, notYet: false }
+const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, onHold: false, notYet: false }
 const FOCUS_MODE_KEY = 'topdoist:focusMode'
 const OPEN_IN_DESKTOP_APP_KEY = 'topdoist:openInDesktopApp'
 const HIDE_SUBTASKS_KEY = 'topdoist:hideSubtasks'
@@ -59,16 +69,25 @@ const POLL_INTERVAL_MS = 15000
 // the Todoist poll (which pauses while you're mid-drag or the tab is hidden).
 const CLOCK_TICK_MS = 60000
 
+// The Tasks section is a drop target only for held tasks: dropping one
+// there takes its hold label(s) off.
+const RANKED_DROPPABLE_ID = 'ranked'
+
 // closestCenter alone always reports the nearest droppable however far away
 // it is, so a task dropped back onto the ranked table would still land in
 // Up Next. Only count a drop while the pointer is inside the Up Next
 // section; there, pick the closest item to set the position, or the
-// section itself when it has no items yet.
+// section itself when it has no items yet. The one other drop that counts
+// is a held task (from On hold) landing anywhere in the Tasks section.
 function upNextCollisionDetection(args) {
-  const isOverUpNext = pointerWithin(args).some((c) => c.id === UP_NEXT_DROPPABLE_ID)
-  if (!isOverUpNext) return []
+  const within = pointerWithin(args)
+  const isOverUpNext = within.some((c) => c.id === UP_NEXT_DROPPABLE_ID)
+  if (!isOverUpNext) {
+    const isHeld = Boolean(args.active.data.current?.heldBy)
+    return isHeld && within.some((c) => c.id === RANKED_DROPPABLE_ID) ? [{ id: RANKED_DROPPABLE_ID }] : []
+  }
 
-  const items = args.droppableContainers.filter((c) => c.id !== UP_NEXT_DROPPABLE_ID)
+  const items = args.droppableContainers.filter((c) => c.id !== UP_NEXT_DROPPABLE_ID && c.id !== RANKED_DROPPABLE_ID)
   const closestItems = closestCenter({ ...args, droppableContainers: items })
   return closestItems.length > 0 ? closestItems : [{ id: UP_NEXT_DROPPABLE_ID }]
 }
@@ -157,8 +176,7 @@ function loadLeadTimes() {
   }
 }
 
-// Sort key for "Not yet": dated openings first (soonest first), held tasks
-// after them since they have no opening date.
+// Sort key for "Not yet": soonest opening first.
 function opensSortKey(lead) {
   return lead?.opensAt ? lead.opensAt.getTime() : Number.POSITIVE_INFINITY
 }
@@ -234,7 +252,7 @@ function loadHideSubtasks() {
 
 // Matches a task's title, description, labels, project name, and section
 // name — whichever the query shows up in, case-insensitively. Touches the
-// ranked list and "Not yet"; Up Next is short and manually curated, so
+// ranked list, "On hold" and "Not yet"; Up Next is short and manually curated, so
 // there's nothing there worth searching.
 function taskMatchesSearch(task, query, { projectsById, sectionsById } = {}) {
   if (!query) return true
@@ -548,7 +566,7 @@ export default function App() {
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       if (hasUpNextLabel(t)) return false
-      // Hiding subtasks applies to the ranked list and Not yet only — a
+      // Hiding subtasks applies to the ranked list, On hold and Not yet only — a
       // subtask you've put in Up Next yourself stays there, the same way Up
       // Next overrides lead times and holds.
       if (hideSubtasks && t.parent_id) return false
@@ -566,9 +584,10 @@ export default function App() {
   )
 
   // Tasks whose lead time has opened (or that have none) are ranked as usual.
-  // The rest wait in "Not yet", soonest-opening first, with held tasks
-  // (e.g. "waiting") last. Up Next is exempt: putting a task there yourself
-  // overrides its lead time or hold.
+  // Tasks with a hold label (e.g. "waiting") go in their own "On hold"
+  // section, ranked by score, whatever their dates. The rest wait in "Not
+  // yet", soonest-opening first. Up Next is exempt: putting a task there
+  // yourself overrides its lead time or hold.
   const ranked = useMemo(
     () =>
       rankTasks(
@@ -578,10 +597,19 @@ export default function App() {
     [searchedTasks, leadById, weights, defaultDurationMinutes, now],
   )
 
+  const onHold = useMemo(
+    () =>
+      rankTasks(
+        searchedTasks.filter((t) => leadById[t.id]?.heldBy),
+        { weights, defaultDurationMinutes, now },
+      ),
+    [searchedTasks, leadById, weights, defaultDurationMinutes, now],
+  )
+
   const notYet = useMemo(
     () =>
       rankTasks(
-        searchedTasks.filter((t) => leadById[t.id]?.isAvailable === false),
+        searchedTasks.filter((t) => leadById[t.id]?.isAvailable === false && !leadById[t.id]?.heldBy),
         { weights, defaultDurationMinutes, now },
       ).sort((a, b) => opensSortKey(leadById[a.task.id]) - opensSortKey(leadById[b.task.id])),
     [searchedTasks, leadById, weights, defaultDurationMinutes, now],
@@ -591,6 +619,7 @@ export default function App() {
   // never hidden behind a collapsed header. Up Next isn't searched.
   const searching = searchQuery !== ''
   const rankedExpanded = sectionsOpen.ranked || (searching && ranked.length > 0)
+  const onHoldExpanded = sectionsOpen.onHold || (searching && onHold.length > 0)
   const notYetExpanded = sectionsOpen.notYet || (searching && notYet.length > 0)
 
   function toggleSection(section) {
@@ -615,7 +644,9 @@ export default function App() {
     const task = tasksById[taskId]
     if (!task) return
     const previousLabels = task.labels
-    const newLabels = withLabelAdded(task.labels, UP_NEXT_LABEL)
+    // Adding a held task to Up Next also releases its hold, so it doesn't
+    // land back in On hold if it's later sent down from Up Next.
+    const newLabels = withLabelAdded(withoutHoldLabels(task.labels, holdLabels), UP_NEXT_LABEL)
 
     setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
     reorderUpNextLocally(taskId, targetIndex)
@@ -655,6 +686,30 @@ export default function App() {
     }
   }
 
+  // Dropping a held task on Tasks: strips its hold label(s) so it ranks like
+  // any other task (unless a lead time still keeps it in Not yet). Same
+  // optimistic-then-rollback treatment as the Up Next writes.
+  async function handleReleaseHold(taskId) {
+    const task = tasksById[taskId]
+    if (!task) return
+    const previousLabels = task.labels
+    const newLabels = withoutHoldLabels(task.labels, holdLabels)
+    if (newLabels.length === previousLabels.length) return
+
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
+
+    localChangeCountRef.current++
+    pendingWritesRef.current++
+    try {
+      await updateTaskLabels(token, taskId, newLabels)
+    } catch (err) {
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
+      setError(err.message || "Couldn't take that task off hold. Try again.")
+    } finally {
+      pendingWritesRef.current--
+    }
+  }
+
   function handleDragStart(event) {
     setActiveDragId(event.active.id)
     // A small buzz, where supported (Android), so a held press clearly
@@ -680,6 +735,10 @@ export default function App() {
 
     const activeId = active.id
     const overId = over.id
+    if (overId === RANKED_DROPPABLE_ID) {
+      handleReleaseHold(activeId)
+      return
+    }
     const displayedIds = upNextTasks.map((t) => t.id)
     const isInUpNext = (id) => displayedIds.includes(id)
     const isDroppingOnUpNext = overId === UP_NEXT_DROPPABLE_ID || isInUpNext(overId)
@@ -888,7 +947,7 @@ export default function App() {
                 </button>
               )}
             </div>
-            <section className="ranked">
+            <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
               <SectionToggle
                 title="Tasks"
                 count={ranked.length}
@@ -906,8 +965,14 @@ export default function App() {
                   taskIdsWithSubtasks={taskIdsWithSubtasks}
                   emptyMessage={
                     searchQuery
-                      ? notYet.length > 0
-                        ? `No available tasks match "${searchQuery}" — see Not yet below.`
+                      ? onHold.length > 0 || notYet.length > 0
+                        ? `No available tasks match "${searchQuery}" — see ${
+                            onHold.length > 0 && notYet.length > 0
+                              ? 'On hold and Not yet'
+                              : onHold.length > 0
+                                ? 'On hold'
+                                : 'Not yet'
+                          } below.`
                         : `No tasks match "${searchQuery}".`
                       : undefined
                   }
@@ -915,7 +980,32 @@ export default function App() {
                   leadById={leadById}
                 />
               )}
-            </section>
+            </DropSection>
+
+            {onHold.length > 0 && (
+              <section className="on-hold">
+                <SectionToggle
+                  title="On hold"
+                  count={onHold.length}
+                  expanded={onHoldExpanded}
+                  onToggle={() => toggleSection('onHold')}
+                />
+                {onHoldExpanded && (
+                  <TaskTable
+                    ranked={onHold}
+                    projectsById={projectsById}
+                    sectionsById={sectionsById}
+                    completingIds={completingIds}
+                    onComplete={handleComplete}
+                    taskIdsWithComments={taskIdsWithComments}
+                    taskIdsWithSubtasks={taskIdsWithSubtasks}
+                    emptyMessage={null}
+                    openInDesktopApp={openInDesktopApp}
+                    leadById={leadById}
+                  />
+                )}
+              </section>
+            )}
 
             {notYet.length > 0 && (
               <section className="not-yet">

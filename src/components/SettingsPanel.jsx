@@ -147,7 +147,7 @@ export default function SettingsPanel({
             Hide subtasks
           </label>
           <span className="weight-hint">
-            Keeps subtasks out of the ranked list and Not yet, so only top-level tasks are ranked.
+            Keeps subtasks out of the ranked list, On hold and Not yet, so only top-level tasks are ranked.
             A subtask already in Up Next stays there. Tasks with open subtasks show a small
             branch icon either way.
           </span>
