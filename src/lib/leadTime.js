@@ -56,6 +56,12 @@ function opensAt(due, { amount, unit }) {
   return daysBefore(dueDay, amount)
 }
 
+// A task's labels minus any hold labels (case-insensitive) — what's written
+// back when a held task is released by dragging it out of "On hold".
+export function withoutHoldLabels(labels, holdLabels) {
+  return (labels ?? []).filter((l) => !holdLabels.includes(l.toLowerCase()))
+}
+
 export function normalizeHoldLabels(raw) {
   if (!Array.isArray(raw)) return [...DEFAULT_HOLD_LABELS]
   return [...new Set(raw.map((l) => String(l).trim().toLowerCase()).filter(Boolean))]

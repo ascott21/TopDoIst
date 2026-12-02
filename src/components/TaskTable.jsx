@@ -11,7 +11,12 @@ function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById,
   // Deliberately not sortable — this list is algorithmically ranked, not
   // manually reorderable. Dragging one out just needs a source; where it's
   // dropped (Up Next) is what makes it sortable.
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id })
+  // A held task carries its hold label along, so the drop logic knows it
+  // can also be dropped on Tasks to release the hold.
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: task.id,
+    data: { heldBy: lead?.heldBy ?? null },
+  })
   const dragProps = { ...attributes, ...listeners }
 
   const { minutes: durationMinutes, isDefault: durationIsDefault } = breakdown.duration
@@ -22,7 +27,7 @@ function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById,
     `due: ${breakdown.due.weighted}`,
     `staleness: ${breakdown.staleness.weighted}`,
     `duration: ${breakdown.duration.weighted}${durationNote}`,
-    lead?.heldBy && `on hold: ${lead.heldBy} (stays in On hold until removed)`,
+    lead?.heldBy && `on hold: ${lead.heldBy} (drag to Tasks or Up Next to release)`,
     lead?.activeLabel && `lead: ${lead.activeLabel} → opens ${formatOpens(lead.opensAt)}`,
   ]
     .filter(Boolean)

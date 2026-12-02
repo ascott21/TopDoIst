@@ -5,10 +5,11 @@ what to work on next.
 
 It's read-mostly by design: it fetches your active tasks, computes a score
 for each one, and shows them ranked. It never writes priorities, due dates,
-or content back to Todoist. Two things it does write: checking a task off
-directly from here (see below), and applying/removing the "Up Next" label
-when you drag a task in or out of that section (see [Up Next](#up-next)) —
-both because that's the point of using the app for anything beyond looking.
+or content back to Todoist. Three things it does write: checking a task off
+directly from here (see below), applying/removing the "Up Next" label
+when you drag a task in or out of that section (see [Up Next](#up-next)),
+and removing hold labels when you drag a task out of On hold (see
+[Lead times](#lead-times-not-yet)) — all because that's the point of using the app for anything beyond looking.
 
 ## How scoring works
 
@@ -136,8 +137,13 @@ Defaults (editable in Settings):
   no due date — until you take the label off. Held tasks get their own
   collapsed **On hold** section between Tasks and Not yet (e.g.
   "On hold · 3"), ranked by score like the main list and showing their due
-  date as usual. Up Next still overrides a hold, and you can drag a task
-  straight out of On hold into Up Next.
+  date as usual. Up Next still overrides a hold.
+- **Dragging a task out of On hold releases it**: drop it on Tasks and its
+  hold label(s) are removed in Todoist, so it ranks like any other task (or
+  moves to Not yet, if a lead time still hasn't opened). Drop it on Up Next
+  instead and it gets the Up Next label and loses its hold label(s) in the
+  same write, so it won't fall back into On hold if you later send it down
+  from Up Next.
 - **Two or more lead-time labels** on one task is always a tagging mistake.
   The *longest* lead wins (so the mistake errs toward visible-and-fixable,
   not hidden), and the task gets a small orange **⚠ 2 leads** flag.

@@ -24,7 +24,14 @@ import {
   updateTaskLabels,
 } from './api/todoist'
 import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES, rankTasks } from './lib/scoring'
-import { DEFAULT_HOLD_LABELS, DEFAULT_LEAD_TIMES, leadInfo, normalizeHoldLabels, normalizeLeadTimes } from './lib/leadTime'
+import {
+  DEFAULT_HOLD_LABELS,
+  DEFAULT_LEAD_TIMES,
+  leadInfo,
+  normalizeHoldLabels,
+  normalizeLeadTimes,
+  withoutHoldLabels,
+} from './lib/leadTime'
 import { DEFAULT_ASSIGNMENT_MODE, passesAssignmentFilter } from './lib/assignment'
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
 import TokenGate from './components/TokenGate'
@@ -32,6 +39,7 @@ import SettingsPanel from './components/SettingsPanel'
 import TaskTable from './components/TaskTable'
 import UpNext, { UP_NEXT_DROPPABLE_ID } from './components/UpNext'
 import SectionToggle from './components/SectionToggle'
+import DropSection from './components/DropSection'
 
 // A local hint for the order of tasks that carry the Up Next label — the
 // label alone decides membership, so ids here for unlabeled tasks are ignored.
@@ -61,16 +69,25 @@ const POLL_INTERVAL_MS = 15000
 // the Todoist poll (which pauses while you're mid-drag or the tab is hidden).
 const CLOCK_TICK_MS = 60000
 
+// The Tasks section is a drop target only for held tasks: dropping one
+// there takes its hold label(s) off.
+const RANKED_DROPPABLE_ID = 'ranked'
+
 // closestCenter alone always reports the nearest droppable however far away
 // it is, so a task dropped back onto the ranked table would still land in
 // Up Next. Only count a drop while the pointer is inside the Up Next
 // section; there, pick the closest item to set the position, or the
-// section itself when it has no items yet.
+// section itself when it has no items yet. The one other drop that counts
+// is a held task (from On hold) landing anywhere in the Tasks section.
 function upNextCollisionDetection(args) {
-  const isOverUpNext = pointerWithin(args).some((c) => c.id === UP_NEXT_DROPPABLE_ID)
-  if (!isOverUpNext) return []
+  const within = pointerWithin(args)
+  const isOverUpNext = within.some((c) => c.id === UP_NEXT_DROPPABLE_ID)
+  if (!isOverUpNext) {
+    const isHeld = Boolean(args.active.data.current?.heldBy)
+    return isHeld && within.some((c) => c.id === RANKED_DROPPABLE_ID) ? [{ id: RANKED_DROPPABLE_ID }] : []
+  }
 
-  const items = args.droppableContainers.filter((c) => c.id !== UP_NEXT_DROPPABLE_ID)
+  const items = args.droppableContainers.filter((c) => c.id !== UP_NEXT_DROPPABLE_ID && c.id !== RANKED_DROPPABLE_ID)
   const closestItems = closestCenter({ ...args, droppableContainers: items })
   return closestItems.length > 0 ? closestItems : [{ id: UP_NEXT_DROPPABLE_ID }]
 }
@@ -627,7 +644,9 @@ export default function App() {
     const task = tasksById[taskId]
     if (!task) return
     const previousLabels = task.labels
-    const newLabels = withLabelAdded(task.labels, UP_NEXT_LABEL)
+    // Adding a held task to Up Next also releases its hold, so it doesn't
+    // land back in On hold if it's later sent down from Up Next.
+    const newLabels = withLabelAdded(withoutHoldLabels(task.labels, holdLabels), UP_NEXT_LABEL)
 
     setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
     reorderUpNextLocally(taskId, targetIndex)
@@ -667,6 +686,30 @@ export default function App() {
     }
   }
 
+  // Dropping a held task on Tasks: strips its hold label(s) so it ranks like
+  // any other task (unless a lead time still keeps it in Not yet). Same
+  // optimistic-then-rollback treatment as the Up Next writes.
+  async function handleReleaseHold(taskId) {
+    const task = tasksById[taskId]
+    if (!task) return
+    const previousLabels = task.labels
+    const newLabels = withoutHoldLabels(task.labels, holdLabels)
+    if (newLabels.length === previousLabels.length) return
+
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
+
+    localChangeCountRef.current++
+    pendingWritesRef.current++
+    try {
+      await updateTaskLabels(token, taskId, newLabels)
+    } catch (err) {
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
+      setError(err.message || "Couldn't take that task off hold. Try again.")
+    } finally {
+      pendingWritesRef.current--
+    }
+  }
+
   function handleDragStart(event) {
     setActiveDragId(event.active.id)
     // A small buzz, where supported (Android), so a held press clearly
@@ -692,6 +735,10 @@ export default function App() {
 
     const activeId = active.id
     const overId = over.id
+    if (overId === RANKED_DROPPABLE_ID) {
+      handleReleaseHold(activeId)
+      return
+    }
     const displayedIds = upNextTasks.map((t) => t.id)
     const isInUpNext = (id) => displayedIds.includes(id)
     const isDroppingOnUpNext = overId === UP_NEXT_DROPPABLE_ID || isInUpNext(overId)
@@ -900,7 +947,7 @@ export default function App() {
                 </button>
               )}
             </div>
-            <section className="ranked">
+            <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
               <SectionToggle
                 title="Tasks"
                 count={ranked.length}
@@ -933,7 +980,7 @@ export default function App() {
                   leadById={leadById}
                 />
               )}
-            </section>
+            </DropSection>
 
             {onHold.length > 0 && (
               <section className="on-hold">

@@ -48,7 +48,8 @@ export default function HoldLabelSettings({ holdLabels, onAdd, onRemove }) {
       </form>
       <p className="weight-hint">
         A task with one of these labels moves to "On hold" (between Tasks and Not yet) regardless of its due date or
-        lead time — even if it's overdue — until you take the label off. Up Next still overrides it.
+        lead time — even if it's overdue — until you take the label off. Up Next still overrides it. Dragging a task
+        from On hold to Tasks or Up Next removes its hold label(s) in Todoist.
       </p>
     </div>
   )

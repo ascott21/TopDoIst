@@ -694,6 +694,16 @@ select {
   margin-top: 0.5rem;
 }
 
+/* The Tasks section while a held task is dragged over it */
+.ranked {
+  border-radius: 8px;
+}
+
+.ranked.is-drag-over {
+  outline: 1px dashed var(--accent);
+  outline-offset: 4px;
+}
+
 .on-hold .task-table,
 .not-yet .task-table {
   opacity: 0.8;
