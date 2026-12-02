@@ -646,7 +646,8 @@ select {
   }
 }
 
-/* "Not yet" section — tasks whose lead time hasn't opened */
+/* "On hold" (hold labels) and "Not yet" (lead time hasn't opened) sections */
+.on-hold,
 .not-yet {
   margin-top: 1rem;
 }
@@ -693,6 +694,7 @@ select {
   margin-top: 0.5rem;
 }
 
+.on-hold .task-table,
 .not-yet .task-table {
   opacity: 0.8;
 }
@@ -737,7 +739,3 @@ select {
   color: var(--accent);
 }
 
-.opens-held {
-  font-style: italic;
-  text-transform: capitalize;
-}

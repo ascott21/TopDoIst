@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-// Labels (e.g. "waiting") that keep a task in "Not yet" regardless of its
+// Labels (e.g. "waiting") that move a task into "On hold" regardless of its
 // dates, until the label comes off (see src/lib/leadTime.js).
 export default function HoldLabelSettings({ holdLabels, onAdd, onRemove }) {
   const [newHold, setNewHold] = useState('')
@@ -47,8 +47,8 @@ export default function HoldLabelSettings({ holdLabels, onAdd, onRemove }) {
         <button type="submit">Add</button>
       </form>
       <p className="weight-hint">
-        A task with one of these labels stays in "Not yet" regardless of its due date or lead time — even if it's
-        overdue — until you take the label off. Up Next still overrides it.
+        A task with one of these labels moves to "On hold" (between Tasks and Not yet) regardless of its due date or
+        lead time — even if it's overdue — until you take the label off. Up Next still overrides it.
       </p>
     </div>
   )

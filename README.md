@@ -131,11 +131,13 @@ Defaults (editable in Settings):
 - **Up Next overrides it**: a task you've put in Up Next stays there even if
   it hasn't opened yet. You can also drag a task straight out of Not yet
   into Up Next.
-- **Hold labels** (default: `waiting`) keep a task in Not yet *regardless*
-  of its due date or lead time — even if it's overdue, or has no due date —
-  until you take the label off. Held tasks are listed after the dated ones,
-  showing "Waiting" where the opening date would be. Up Next still
-  overrides a hold.
+- **Hold labels** (default: `waiting`) take a task out of the ranked list
+  *regardless* of its due date or lead time — even if it's overdue, or has
+  no due date — until you take the label off. Held tasks get their own
+  collapsed **On hold** section between Tasks and Not yet (e.g.
+  "On hold · 3"), ranked by score like the main list and showing their due
+  date as usual. Up Next still overrides a hold, and you can drag a task
+  straight out of On hold into Up Next.
 - **Two or more lead-time labels** on one task is always a tagging mistake.
   The *longest* lead wins (so the mistake errs toward visible-and-fixable,
   not hidden), and the task gets a small orange **⚠ 2 leads** flag.
@@ -237,7 +239,7 @@ keep it in the header so it works even while collapsed. The sections:
   as the ranked table — a task in an unchecked project stays hidden even
   if it's labeled Up Next.
 - **Subtasks** — "Hide subtasks" keeps every subtask (anything with a
-  parent task in Todoist) out of the ranked table and Not yet, so only
+  parent task in Todoist) out of the ranked table, On hold and Not yet, so only
   top-level tasks get ranked. Off by default. A subtask you've already put
   in Up Next stays there, the same way Up Next overrides lead times and
   holds. Saved in this browser like the other settings.
@@ -254,7 +256,7 @@ keep it in the header so it works even while collapsed. The sections:
   (your Todoist labels are offered as suggestions). "Reset to defaults"
   restores the five above. (This replaced the old label bonuses, which
   added flat points to a task's score.)
-- **Hold labels** — labels (default `waiting`) that keep a task in Not yet
+- **Hold labels** — labels (default `waiting`) that put a task in On hold
   until the label is removed. Add or remove them; "Reset to defaults"
   restores `waiting`.
 - **Links** — "Open tasks in the Todoist desktop app" switches every task
@@ -291,10 +293,11 @@ due on a date.
 
 ## Collapsible sections
 
-Up Next, Tasks (the ranked list), and Not yet each have the same header — a
-chevron, the section name, and a count — and click/tap to collapse or
-expand. Each remembers its state in this browser; by default Up Next and
-Tasks start open and Not yet starts closed. A few details:
+Up Next, Tasks (the ranked list), On hold, and Not yet each have the same
+header — a chevron, the section name, and a count — and click/tap to
+collapse or expand. Each remembers its state in this browser; by default Up
+Next and Tasks start open and On hold and Not yet start closed. On hold and
+Not yet only appear when they have something in them. A few details:
 
 - Up Next's queued-time total stays in its header while collapsed.
 - A collapsed Up Next is still a drop target: drop a task on its header and
@@ -306,8 +309,8 @@ Tasks start open and Not yet starts closed. A few details:
 
 The search box above the ranked table filters it as you type, matching a
 task's title, description, or labels (case-insensitive, substring match —
-no need for exact wording). It searches the ranked list and Not yet — Not yet
-opens automatically while a search has matches there. Up Next is short and
+no need for exact wording). It searches the ranked list, On hold, and Not yet
+— On hold and Not yet open automatically while a search has matches there. Up Next is short and
 manually curated, so there's nothing there worth searching.
 Clearing the box (or the × next to it) brings everything back.
 

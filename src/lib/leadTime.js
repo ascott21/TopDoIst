@@ -17,14 +17,15 @@
 //     opening), so a tagging mistake errs toward visible-and-fixable rather
 //     than hidden. It's flagged as a conflict, since it's always an input
 //     error.
-//   - A hold label (default "waiting") keeps a task in "Not yet" no matter
-//     its due date or lead time — even overdue — until the label comes off.
+//   - A hold label (default "waiting") keeps a task out of the ranked list
+//     no matter its due date or lead time — even overdue — until the label
+//     comes off. Held tasks get their own "On hold" section, not "Not yet".
 
 import { dueCalendarDate, dueHasTime, dueInstant } from './dueDate'
 
 export const LEAD_UNITS = ['days', 'hours']
 
-// Labels (lowercased) that hold a task in "Not yet" indefinitely.
+// Labels (lowercased) that put a task "On hold" indefinitely.
 export const DEFAULT_HOLD_LABELS = ['waiting']
 
 // label (lowercased) -> { amount, unit }
@@ -80,7 +81,7 @@ export function normalizeLeadTimes(raw) {
 //   opensAt      — Date the task becomes available, or null if it's always available
 //   isAvailable  — whether it belongs in the ranked list right now
 //   hasConflict  — more than one lead-time label on the task
-//   heldBy       — the hold label keeping it in "Not yet" (as written on the task), or null
+//   heldBy       — the hold label putting it "On hold" (as written on the task), or null
 export function leadInfo(task, leadTimes, now = new Date(), holdLabels = DEFAULT_HOLD_LABELS) {
   const labels = task.labels ?? []
   const leadLabels = labels.filter((l) => Object.hasOwn(leadTimes, l.toLowerCase()))

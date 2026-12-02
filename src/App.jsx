@@ -42,13 +42,15 @@ const LEAD_TIMES_KEY = 'topdoist:leadTimes'
 const HOLD_LABELS_KEY = 'topdoist:holdLabels'
 // Label bonuses were replaced by lead times; the old setting is cleared on load.
 const LEGACY_LABEL_BONUSES_KEY = 'topdoist:labelBonuses'
-// Which sections are expanded. Up Next and Tasks start open; Not yet closed.
+// Which sections are expanded. Up Next and Tasks start open; On hold and
+// Not yet closed.
 const SECTION_OPEN_KEYS = {
   upNext: 'topdoist:upNextOpen',
   ranked: 'topdoist:rankedOpen',
+  onHold: 'topdoist:onHoldOpen',
   notYet: 'topdoist:notYetOpen',
 }
-const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, notYet: false }
+const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, onHold: false, notYet: false }
 const FOCUS_MODE_KEY = 'topdoist:focusMode'
 const OPEN_IN_DESKTOP_APP_KEY = 'topdoist:openInDesktopApp'
 const HIDE_SUBTASKS_KEY = 'topdoist:hideSubtasks'
@@ -157,8 +159,7 @@ function loadLeadTimes() {
   }
 }
 
-// Sort key for "Not yet": dated openings first (soonest first), held tasks
-// after them since they have no opening date.
+// Sort key for "Not yet": soonest opening first.
 function opensSortKey(lead) {
   return lead?.opensAt ? lead.opensAt.getTime() : Number.POSITIVE_INFINITY
 }
@@ -234,7 +235,7 @@ function loadHideSubtasks() {
 
 // Matches a task's title, description, labels, project name, and section
 // name — whichever the query shows up in, case-insensitively. Touches the
-// ranked list and "Not yet"; Up Next is short and manually curated, so
+// ranked list, "On hold" and "Not yet"; Up Next is short and manually curated, so
 // there's nothing there worth searching.
 function taskMatchesSearch(task, query, { projectsById, sectionsById } = {}) {
   if (!query) return true
@@ -548,7 +549,7 @@ export default function App() {
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       if (hasUpNextLabel(t)) return false
-      // Hiding subtasks applies to the ranked list and Not yet only — a
+      // Hiding subtasks applies to the ranked list, On hold and Not yet only — a
       // subtask you've put in Up Next yourself stays there, the same way Up
       // Next overrides lead times and holds.
       if (hideSubtasks && t.parent_id) return false
@@ -566,9 +567,10 @@ export default function App() {
   )
 
   // Tasks whose lead time has opened (or that have none) are ranked as usual.
-  // The rest wait in "Not yet", soonest-opening first, with held tasks
-  // (e.g. "waiting") last. Up Next is exempt: putting a task there yourself
-  // overrides its lead time or hold.
+  // Tasks with a hold label (e.g. "waiting") go in their own "On hold"
+  // section, ranked by score, whatever their dates. The rest wait in "Not
+  // yet", soonest-opening first. Up Next is exempt: putting a task there
+  // yourself overrides its lead time or hold.
   const ranked = useMemo(
     () =>
       rankTasks(
@@ -578,10 +580,19 @@ export default function App() {
     [searchedTasks, leadById, weights, defaultDurationMinutes, now],
   )
 
+  const onHold = useMemo(
+    () =>
+      rankTasks(
+        searchedTasks.filter((t) => leadById[t.id]?.heldBy),
+        { weights, defaultDurationMinutes, now },
+      ),
+    [searchedTasks, leadById, weights, defaultDurationMinutes, now],
+  )
+
   const notYet = useMemo(
     () =>
       rankTasks(
-        searchedTasks.filter((t) => leadById[t.id]?.isAvailable === false),
+        searchedTasks.filter((t) => leadById[t.id]?.isAvailable === false && !leadById[t.id]?.heldBy),
         { weights, defaultDurationMinutes, now },
       ).sort((a, b) => opensSortKey(leadById[a.task.id]) - opensSortKey(leadById[b.task.id])),
     [searchedTasks, leadById, weights, defaultDurationMinutes, now],
@@ -591,6 +602,7 @@ export default function App() {
   // never hidden behind a collapsed header. Up Next isn't searched.
   const searching = searchQuery !== ''
   const rankedExpanded = sectionsOpen.ranked || (searching && ranked.length > 0)
+  const onHoldExpanded = sectionsOpen.onHold || (searching && onHold.length > 0)
   const notYetExpanded = sectionsOpen.notYet || (searching && notYet.length > 0)
 
   function toggleSection(section) {
@@ -906,8 +918,14 @@ export default function App() {
                   taskIdsWithSubtasks={taskIdsWithSubtasks}
                   emptyMessage={
                     searchQuery
-                      ? notYet.length > 0
-                        ? `No available tasks match "${searchQuery}" — see Not yet below.`
+                      ? onHold.length > 0 || notYet.length > 0
+                        ? `No available tasks match "${searchQuery}" — see ${
+                            onHold.length > 0 && notYet.length > 0
+                              ? 'On hold and Not yet'
+                              : onHold.length > 0
+                                ? 'On hold'
+                                : 'Not yet'
+                          } below.`
                         : `No tasks match "${searchQuery}".`
                       : undefined
                   }
@@ -916,6 +934,31 @@ export default function App() {
                 />
               )}
             </section>
+
+            {onHold.length > 0 && (
+              <section className="on-hold">
+                <SectionToggle
+                  title="On hold"
+                  count={onHold.length}
+                  expanded={onHoldExpanded}
+                  onToggle={() => toggleSection('onHold')}
+                />
+                {onHoldExpanded && (
+                  <TaskTable
+                    ranked={onHold}
+                    projectsById={projectsById}
+                    sectionsById={sectionsById}
+                    completingIds={completingIds}
+                    onComplete={handleComplete}
+                    taskIdsWithComments={taskIdsWithComments}
+                    taskIdsWithSubtasks={taskIdsWithSubtasks}
+                    emptyMessage={null}
+                    openInDesktopApp={openInDesktopApp}
+                    leadById={leadById}
+                  />
+                )}
+              </section>
+            )}
 
             {notYet.length > 0 && (
               <section className="not-yet">
