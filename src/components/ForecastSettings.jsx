@@ -281,6 +281,24 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
             suffix="h"
             onCommit={(startByMinHours) => set({ startByMinHours })}
           />
+          <label className="checkbox-option">
+            <input type="checkbox" checked={settings.includeHeld} onChange={(e) => set({ includeHeld: e.target.checked })} />
+            Count on-hold tasks
+          </label>
+          {settings.includeHeld && (
+            <NumberField
+              label="Assume they free up for their last"
+              value={settings.heldWorkDays}
+              min={1}
+              max={30}
+              suffix="work days"
+              onCommit={(heldWorkDays) => set({ heldWorkDays: Math.round(heldWorkDays) })}
+            />
+          )}
+          <span className="weight-hint">
+            On-hold tasks (hold labels, e.g. “waiting”) are left out by default. Counted, each one is
+            back-loaded: it can only use its last few work days before it's due.
+          </span>
           <NumberField
             label="Look ahead"
             value={settings.horizonWeeks}

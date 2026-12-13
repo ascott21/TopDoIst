@@ -373,8 +373,14 @@ its due date:
 - **Start**: its lead-time label (`Lead3` etc., same labels and settings as
   the Tasks view). With no lead label, a one-off task can start today; a
   repeat of a recurring task can start the day after the previous one is due.
-- **Due**: its due date. A task due at a time before that day's work starts
-  (an 8am agenda) has to be done the day before.
+- **Due**: its due date. When it's due at a time, it can only use the task
+  time *before* that time on its due day (a 3h task due Tuesday at 10am
+  gets only the free time before 10 on Tuesday; the rest has to happen
+  earlier). If there's none — an 8am agenda, or a morning of meetings — it
+  has to be done the day before. A lead time in hours (e.g. `AtTime`)
+  likewise only gets the time *after* it opens on its first day. Reserved
+  time (lunch) has no clock time, so it's taken proportionally out of each
+  part of the day.
 - **Recurring tasks** are projected forward by reading their repeat pattern
   ("every other monday at 12pm", "every 2nd thursday", "every 25th", "every
   dec 31", …). Patterns that can't be read are listed at the bottom of the
@@ -390,8 +396,12 @@ its due date:
   it's due on or before the blocked task (same rule as the automation).
 - **Subtasks** count on their own; a parent with open subtasks only adds
   whatever its own duration has beyond theirs.
-- **Not counted**: tasks on hold (hold labels) and tasks with no due date —
-  both are counted at the bottom of the forecast.
+- **On hold** (hold labels, e.g. `waiting`): left out by default. Turn on
+  *Count on-hold tasks* in Forecast settings to include them back-loaded:
+  each is assumed to free up for its last few work days before it's due
+  (default 2), and only uses those.
+- **Not counted**: tasks with no due date (and on-hold tasks, unless
+  counted) — both are listed at the bottom of the forecast.
 
 Then the work is **leveled**: every task's hours are spread across the days
 in its window so that days end up as evenly booked (as a % of their task
@@ -408,9 +418,10 @@ down wherever any task has room to move).
   tasks are claiming its time and which events count (ignored events are
   struck through with the reason).
 - **Crunches**: date ranges where the work that has to start *and* finish
-  inside the range is more than the task time in it. No amount of shuffling
-  fixes these, so they're listed with how many hours short they are and
-  the biggest tasks involved.
+  inside the range is more than the task time in it — or a single task
+  that can't fit its own window (usually a mid-day due time). No amount of
+  shuffling fixes these, so they're listed with how many hours short they
+  are and the biggest tasks involved.
 - **Start by**: for tasks of at least 2 hours (adjustable), the last day
   each can start and still be done on time, from an as-late-as-possible
   schedule (latest deadlines first, filled backward) that accounts for
@@ -442,7 +453,8 @@ occurrences that were moved or cancelled.
 The gear opens Forecast settings while the Forecast is showing: calendar
 address and your email, task-time keyword, work hours per weekday, the
 minimum usable gap, reserved time, default duration, estimate factor,
-"start by" threshold, how many weeks to look ahead (default 4), the
+"start by" threshold, whether on-hold tasks count (and for how many work
+days), how many weeks to look ahead (default 4), the
 yellow/red thresholds, and which projects count. Lead-time labels, hold
 labels and the shared-project rule are shared with the Tasks view.
 

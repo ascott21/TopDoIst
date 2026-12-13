@@ -31,8 +31,8 @@ import { dueInstant } from '../dueDate'
 import { leadInfo } from '../leadTime'
 import { taskDurationMinutes } from '../duration'
 import { passesAssignmentFilter } from '../assignment'
-import { addDays, atMinutes, daysBetween, dayKey, keyToDate, parseClock, startOfDay } from './days'
-import { computeDayCapacities } from './capacity'
+import { addDays, daysBetween, dayKey, keyToDate, startOfDay } from './days'
+import { computeDayCapacities, taskHoursBetween } from './capacity'
 import { nextOccurrences, parseRecurrence } from './recurrence'
 import { resolveForecastProjectIds } from './settings'
 
@@ -59,25 +59,58 @@ export function blockerIdsFromDescription(description) {
 // ---- Leveling helpers ------------------------------------------------------
 
 // Pours `hours` into `days` so that (load + new) / capacity is as level as
-// possible (days with no capacity are skipped). Returns [[dayIdx, hours]].
-function waterFill(dayIdxs, caps, loads, hours) {
-  const ds = dayIdxs.filter((i) => caps[i] > EPS).map((i) => ({ i, r: loads[i] / caps[i], c: caps[i] }))
+// possible (days with no capacity are skipped). `bounds` (dayIdx -> max
+// hours) limits what this task may take on a partial day — its due day
+// when it's due mid-day, say. Returns [[dayIdx, hours]].
+function waterFill(dayIdxs, caps, loads, hours, bounds) {
+  const ds = dayIdxs.filter((i) => caps[i] > EPS)
   if (!ds.length || hours <= EPS) return []
-  ds.sort((a, b) => a.r - b.r)
+  const bounded = bounds && ds.some((i) => bounds.has(i))
+  if (!bounded) return levelFill(ds, caps, loads, hours)
+
+  const room = (i) => (bounds.has(i) ? bounds.get(i) : Infinity)
+  const take = (level, i) => Math.min(Math.max(0, level * caps[i] - loads[i]), room(i))
+  const total = ds.reduce((s, i) => s + room(i), 0)
+  if (total < hours - EPS) {
+    // Doesn't fit within the partial days' limits: fill those, and level
+    // the rest over the unlimited days (or, if there are none, pile it on
+    // the last day, where it shows as overload).
+    const out = ds.filter((i) => bounds.has(i) && room(i) > EPS).map((i) => [i, room(i)])
+    const rest = hours - out.reduce((s, [, h]) => s + h, 0)
+    const open = ds.filter((i) => !bounds.has(i))
+    if (open.length) return [...out, ...levelFill(open, caps, loads, rest)]
+    return [...out, [ds[ds.length - 1], rest]]
+  }
+  // Find the fill level by bisection (total taken rises with the level).
+  let lo = 0
+  let hi = 1
+  while (ds.reduce((s, i) => s + take(hi, i), 0) < hours && hi < 1e9) hi *= 2
+  for (let n = 0; n < 60; n++) {
+    const mid = (lo + hi) / 2
+    if (ds.reduce((s, i) => s + take(mid, i), 0) < hours) lo = mid
+    else hi = mid
+  }
+  const out = ds.map((i) => [i, take(hi, i)]).filter(([, h]) => h > EPS)
+  const sum = out.reduce((s, [, h]) => s + h, 0)
+  return sum > EPS ? out.map(([i, h]) => [i, (h * hours) / sum]) : out
+}
+
+function levelFill(ds, caps, loads, hours) {
+  const sorted = ds.map((i) => ({ i, r: loads[i] / caps[i], c: caps[i] })).sort((a, b) => a.r - b.r)
   let sumC = 0
   let sumL = 0
   let level = 0
   let k = 0
-  for (; k < ds.length; k++) {
-    sumC += ds[k].c
-    sumL += loads[ds[k].i]
+  for (; k < sorted.length; k++) {
+    sumC += sorted[k].c
+    sumL += loads[sorted[k].i]
     level = (hours + sumL) / sumC
-    if (k === ds.length - 1 || level <= ds[k + 1].r) break
+    if (k === sorted.length - 1 || level <= sorted[k + 1].r) break
   }
   const out = []
   for (let j = 0; j <= k; j++) {
-    const x = level * ds[j].c - loads[ds[j].i]
-    if (x > EPS) out.push([ds[j].i, x])
+    const x = level * sorted[j].c - loads[sorted[j].i]
+    if (x > EPS) out.push([sorted[j].i, x])
   }
   return out
 }
@@ -157,7 +190,7 @@ export function buildForecast({
   const factor = settings.estimateFactor
   const idxOf = (key) => daysBetween(today, key)
 
-  const notes = { undated: [], held: [], unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0 }
+  const notes = { undated: [], held: [], heldCounted: 0, unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0 }
 
   const inScope = tasks.filter(
     (t) =>
@@ -180,7 +213,10 @@ export function buildForecast({
   const prepared = []
   for (const task of inScope) {
     const lead = leadInfo(task, leadTimes, now, holdLabels)
-    if (lead.heldBy) {
+    const held = Boolean(lead.heldBy)
+    // On-hold tasks are left out unless the setting counts them (then they're
+    // back-loaded into their last few work days, below).
+    if ((held && !settings.includeHeld) || (held && !task.due?.date)) {
       notes.held.push(task)
       continue
     }
@@ -199,7 +235,7 @@ export function buildForecast({
       usedDefault = false
     }
     if (!(minutes > 0)) continue
-    prepared.push({ task, hours: (minutes * factor) / 60, usedDefault })
+    prepared.push({ task, hours: (minutes * factor) / 60, usedDefault, held })
   }
 
   // How far to compute: the horizon, stretched to cover the deadlines of
@@ -219,10 +255,14 @@ export function buildForecast({
   )
   const expandEndKey = dayKey(addDays(today, lastIdx + maxLeadDays))
 
+  // Capacity.
+  const capacityDays = computeDayCapacities({ firstDay: today, dayCount: computeDays, now, occurrences, settings })
+  const caps = capacityDays.map((d) => d.capacityHours)
+
   // Build work items.
   const items = []
   const firstItemByTaskId = new Map()
-  for (const { task, hours, usedDefault } of prepared) {
+  for (const { task, hours, usedDefault, held } of prepared) {
     const firstKey = task.due.date.slice(0, 10)
     const timePart = task.due.date.length > 10 ? task.due.date.slice(10) : ''
     let keys = [firstKey]
@@ -247,21 +287,46 @@ export function buildForecast({
       let deadlineIdx = idxOf(key)
       if (releaseIdx > lastIdx) return
       let itemHours = hours
+      // Per-day limits for partial days: the due day when it's due mid-day,
+      // and the start day when a lead time in hours opens mid-day.
+      const dayBounds = new Map()
       if (!isAsap && deadlineIdx > lastIdx) {
         // Only the part of the window we compute counts (pro rata by days).
         itemHours = (hours * (lastIdx - releaseIdx + 1)) / (deadlineIdx - releaseIdx + 1)
         deadlineIdx = lastIdx
         notes.clipped++
-      }
-      // Due at a time before that day's work starts (an 8am agenda, say):
-      // it has to be done by the end of the previous day.
-      if (!isAsap && timePart && deadlineIdx > releaseIdx && deadlineIdx <= lastIdx) {
-        const dueDay = keyToDate(key)
-        const hours = settings.workHours[dueDay.getDay()]
-        const startMin = parseClock(hours.start)
-        if (!hours.enabled || startMin === null || dueInstant(due) <= atMinutes(dueDay, startMin)) deadlineIdx--
+      } else if (!isAsap) {
+        const dueAt = timePart ? dueInstant(due).getTime() : Infinity
+        const opens = lead.opensAt
+        const opensAt = opens && opens.getTime() !== startOfDay(opens).getTime() ? opens.getTime() : -Infinity
+        if (opensAt > -Infinity && releaseIdx === daysBetween(today, opens) && releaseIdx < deadlineIdx) {
+          const after = taskHoursBetween(capacityDays[releaseIdx], opensAt)
+          if (after <= EPS) releaseIdx++
+          else if (after < caps[releaseIdx] - EPS) dayBounds.set(releaseIdx, after)
+        }
+        if (dueAt < Infinity) {
+          const from = releaseIdx === deadlineIdx ? opensAt : -Infinity
+          const before = taskHoursBetween(capacityDays[deadlineIdx], from, dueAt)
+          // No usable time before it's due that day (an 8am agenda, or a
+          // morning of meetings): it has to be done by the day before.
+          if (before <= EPS && deadlineIdx > releaseIdx) deadlineIdx--
+          else if (before < caps[deadlineIdx] - EPS) dayBounds.set(deadlineIdx, Math.max(0, before))
+        }
       }
       if (!isAsap && deadlineIdx < releaseIdx) deadlineIdx = releaseIdx
+      // On hold: assume it frees up for its last few work days before due.
+      if (held && !isAsap && n === 0) {
+        let counted = 0
+        let start = deadlineIdx
+        for (let d = deadlineIdx; d >= 0 && counted < settings.heldWorkDays; d--) {
+          if (caps[d] > EPS) {
+            counted++
+            start = d
+          }
+        }
+        releaseIdx = Math.max(releaseIdx, start)
+        notes.heldCounted++
+      }
       if (usedDefault && n === 0) notes.defaultCount++
       const item = {
         id: `${task.id}@${key}`,
@@ -279,6 +344,8 @@ export function buildForecast({
         succs: [],
         alloc: new Map(),
         externalBlockers: [],
+        dayBounds,
+        held: held && n === 0,
       }
       items.push(item)
       if (n === 0) firstItemByTaskId.set(task.id, item)
@@ -309,9 +376,6 @@ export function buildForecast({
     }
   }
 
-  // Capacity.
-  const capacityDays = computeDayCapacities({ firstDay: today, dayCount: computeDays, now, occurrences, settings })
-  const caps = capacityDays.map((d) => d.capacityHours)
   const loads = new Array(computeDays).fill(0)
   const asapLoads = new Array(computeDays).fill(0)
   const addAlloc = (item, d, h) => {
@@ -410,7 +474,7 @@ export function buildForecast({
   }
   const place = (it) => {
     const days = windowFor(it)
-    const fill = waterFill(days, caps, loads, it.hours)
+    const fill = waterFill(days, caps, loads, it.hours, it.dayBounds)
     if (fill.length) for (const [d, h] of fill) addAlloc(it, d, h)
     else addAlloc(it, days[days.length - 1], it.hours) // no work time at all in its window
     it.plannedFinish = Math.max(...it.alloc.keys())
@@ -516,9 +580,19 @@ function findCrunches(items, asapLoads, caps, horizonDays, computeDays) {
     chosen.push(c)
     if (chosen.length >= 5) break
   }
+  // A single task that can't fit its own window — usually because its due
+  // day is only partly available — even with nothing else competing.
+  for (const it of items) {
+    let own = 0
+    for (let d = it.es; d <= it.ld; d++) own += Math.min(caps[d], it.dayBounds.get(d) ?? Infinity)
+    const short = it.hours - own
+    if (short <= 0.25 || it.es >= horizonDays) continue
+    if (chosen.some((o) => it.es <= o.end && o.start <= it.ld)) continue
+    chosen.push({ start: it.es, end: it.ld, demand: it.hours, capacity: own, short, items: [it] })
+  }
   // Trim days with no work time and nothing placed off the ends (a range
-  // that "starts" on today's Sunday should read as starting Monday).
-  // A range with no work time at all keeps its full span, so it reads as
+  // that "starts" on today's Sunday should read as starting Monday). A
+  // range with no work time at all keeps its full span, so it reads as
   // "nothing available from Fri to Sun" rather than a lone Sunday.
   const idle = (d) => caps[d] <= EPS && asapLoads[d] <= EPS
   for (const c of chosen) {
@@ -551,7 +625,7 @@ function latestStarts(items, caps, asapLoads, minHours, horizonDays) {
     let need = pick.hours
     let latestStart = end
     for (let d = end; d >= pick.es && need > EPS; d--) {
-      const h = Math.min(remaining[d], need)
+      const h = Math.min(remaining[d], need, pick.dayBounds.get(d) ?? Infinity)
       if (h > EPS) {
         remaining[d] -= h
         need -= h

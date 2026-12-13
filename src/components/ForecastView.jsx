@@ -27,6 +27,12 @@ function rangeLabel(startKey, endKey) {
   return `${WEEKDAY_FORMAT.format(a)} ${SHORT_DATE.format(a)} – ${WEEKDAY_FORMAT.format(b)} ${SHORT_DATE.format(b)}`
 }
 
+// "today at 10:00 AM", "Tue, Dec 15" — with the time only when it has one.
+function dueLabel(item, todayKey) {
+  const day = item.dueKey === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(item.dueKey))
+  return item.due.date.length > 10 ? `${day} at ${TIME_FORMAT.format(new Date(item.due.date))}` : day
+}
+
 function pctLabel(pct) {
   if (pct === Infinity) return 'no time'
   return `${Math.round(pct)}%`
@@ -104,9 +110,10 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
                   {item.isAsap ? (
                     <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
                   ) : (
-                    <span>due {item.dueKey === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(item.dueKey))}</span>
+                    <span>due {dueLabel(item, todayKey)}</span>
                   )}
                   <span>{formatHours(item.hours)} total</span>
+                  {item.held && <span className="fc-tag">on hold</span>}
                   {item.occurrence > 0 && <span className="fc-tag">repeat</span>}
                   {item.usedDefault && <span className="fc-tag">default estimate</span>}
                   {item.preds.length > 0 && (
@@ -272,7 +279,8 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                 </strong>{' '}
                 <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
                 <span className="fc-muted">
-                  {formatHours(item.hours)} · due {DAY_FORMAT.format(keyToDate(item.dueKey))}
+                  {formatHours(item.hours)} · due {dueLabel(item, todayKey)}
+                  {item.held && ' · on hold'}
                 </span>
               </li>
             ))}
@@ -378,6 +386,15 @@ function Notes({ notes, settings }) {
     )
   }
   if (settings.estimateFactor !== 1) lines.push(<>Estimates are multiplied by {settings.estimateFactor}.</>)
+  if (notes.heldCounted) {
+    lines.push(
+      <>
+        {notes.heldCounted} on-hold {notes.heldCounted === 1 ? 'task is' : 'tasks are'} counted in{' '}
+        {notes.heldCounted === 1 ? 'its' : 'their'} last {settings.heldWorkDays} work{' '}
+        {settings.heldWorkDays === 1 ? 'day' : 'days'} before due.
+      </>,
+    )
+  }
   if (notes.undated.length) {
     lines.push(
       <>
@@ -388,7 +405,7 @@ function Notes({ notes, settings }) {
   if (notes.held.length) {
     lines.push(
       <>
-        Not counted: {notes.held.length} on hold ({notes.held.map((t) => t.content).slice(0, 3).join(', ')}
+        Not counted: {notes.held.length} on hold{settings.includeHeld ? ' with no due date' : ''} ({notes.held.map((t) => t.content).slice(0, 3).join(', ')}
         {notes.held.length > 3 ? ', …' : ''}).
       </>,
     )

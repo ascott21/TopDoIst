@@ -47,6 +47,10 @@ export const DEFAULT_FORECAST_SETTINGS = {
   redPct: 100,
   // Tasks at least this long get a "start by" date.
   startByMinHours: 2,
+  // Count on-hold tasks (hold labels, e.g. "waiting")? When on, each is
+  // assumed to free up for its last `heldWorkDays` work days before it's due.
+  includeHeld: false,
+  heldWorkDays: 2,
 }
 
 function clampNumber(value, min, max, fallback) {
@@ -93,6 +97,8 @@ export function normalizeForecastSettings(raw) {
     yellowPct,
     redPct: Math.max(yellowPct, clampNumber(raw.redPct, 1, 500, d.redPct)),
     startByMinHours: clampNumber(raw.startByMinHours, 0, 100, d.startByMinHours),
+    includeHeld: typeof raw.includeHeld === 'boolean' ? raw.includeHeld : d.includeHeld,
+    heldWorkDays: Math.round(clampNumber(raw.heldWorkDays, 1, 30, d.heldWorkDays)),
   }
 }
 

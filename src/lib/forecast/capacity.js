@@ -54,6 +54,8 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
       capacityHours: 0,
       events,
       isPast: false,
+      free: [], // usable free stretches [startMs, endMs]
+      usableMinutes: 0,
     }
 
     if (isWorkday) {
@@ -78,15 +80,20 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
         let usable = 0
         let short = 0
         let cursor = winStart
+        const free = []
         for (const [a, b] of [...busy, [winEnd, winEnd]]) {
           const gap = (a - cursor) / MS_PER_MIN
           if (gap > 0) {
-            if (gap >= settings.minGapMinutes) usable += gap
-            else short += gap
+            if (gap >= settings.minGapMinutes) {
+              usable += gap
+              free.push([cursor, a])
+            } else short += gap
           }
           cursor = Math.max(cursor, b)
         }
         entry.gapMinutes = short
+        entry.free = free
+        entry.usableMinutes = usable
 
         // Today only gets the share of reserved time for what's left of it.
         const share = fullMinutes > 0 ? entry.workMinutes / fullMinutes : 0
@@ -97,4 +104,17 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
     days.push(entry)
   }
   return days
+}
+
+// Task hours available on `day` between two instants (either may be
+// omitted for "from the start" / "to the end"). Reserved time has no clock
+// time of its own, so it comes out of every free stretch proportionally.
+export function taskHoursBetween(day, from = -Infinity, to = Infinity) {
+  if (!day.usableMinutes) return 0
+  let minutes = 0
+  for (const [a, b] of day.free) {
+    const overlap = Math.min(b, to) - Math.max(a, from)
+    if (overlap > 0) minutes += overlap / MS_PER_MIN
+  }
+  return (minutes / day.usableMinutes) * day.capacityHours
 }
