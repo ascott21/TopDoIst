@@ -42,9 +42,10 @@ export const DEFAULT_FORECAST_SETTINGS = {
   defaultDurationMinutes: 30,
   // Multiplies every estimate (1.25 = "things take 25% longer than I think").
   estimateFactor: 1,
-  // Day colors, as % of available task time that's booked.
-  yellowPct: 85,
-  redPct: 100,
+  // Day colors: yellow when free time drops below the first, red below the
+  // second (0 = overbooked).
+  yellowFreeHours: 2,
+  redFreeHours: 0,
   // Tasks at least this long get a "start by" date.
   startByMinHours: 2,
   // Count on-hold tasks (hold labels, e.g. "waiting")? When on, each is
@@ -82,7 +83,7 @@ export function normalizeForecastSettings(raw) {
         }))
         .filter((r) => r.name || r.minutes)
     : structuredClone(d.reserves)
-  const yellowPct = clampNumber(raw.yellowPct, 1, 500, d.yellowPct)
+  const yellowFreeHours = clampNumber(raw.yellowFreeHours, -24, 24, d.yellowFreeHours)
   return {
     icalUrl: typeof raw.icalUrl === 'string' ? raw.icalUrl.trim() : '',
     selfEmails: typeof raw.selfEmails === 'string' ? raw.selfEmails : '',
@@ -94,8 +95,8 @@ export function normalizeForecastSettings(raw) {
     projectIds: Array.isArray(raw.projectIds) ? raw.projectIds.map(String) : null,
     defaultDurationMinutes: clampNumber(raw.defaultDurationMinutes, 0, 24 * 60, d.defaultDurationMinutes),
     estimateFactor: clampNumber(raw.estimateFactor, 0.1, 5, d.estimateFactor),
-    yellowPct,
-    redPct: Math.max(yellowPct, clampNumber(raw.redPct, 1, 500, d.redPct)),
+    yellowFreeHours,
+    redFreeHours: Math.min(yellowFreeHours, clampNumber(raw.redFreeHours, -24, 24, d.redFreeHours)),
     startByMinHours: clampNumber(raw.startByMinHours, 0, 100, d.startByMinHours),
     includeHeld: typeof raw.includeHeld === 'boolean' ? raw.includeHeld : d.includeHeld,
     heldWorkDays: Math.round(clampNumber(raw.heldWorkDays, 1, 30, d.heldWorkDays)),

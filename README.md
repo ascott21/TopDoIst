@@ -413,10 +413,13 @@ down wherever any task has room to move).
 ### What it shows
 
 - **Each day**: a bar of the work day (meetings, short gaps, reserved,
-  task load, free), task hours / task time, and a % booked badge — yellow
-  from 85%, red above 100% (both adjustable). Click a day to see which
-  tasks are claiming its time and which events count (ignored events are
-  struck through with the reason).
+  task load, free) and three numbers that add up to the work day:
+  **Busy** (meetings + reserved time + gaps too short to use), **Tasks**
+  (planned task work) and **Free** (task time left over — negative when
+  the day is overbooked). Free turns yellow under 2 hours and red under 0
+  (both adjustable). Week headers show the same three totals. Click a day
+  to see which tasks are claiming its time and which events count (ignored
+  events are struck through with the reason).
 - **Crunches**: date ranges where the work that has to start *and* finish
   inside the range is more than the task time in it — or a single task
   that can't fit its own window (usually a mid-day due time). No amount of
@@ -455,7 +458,7 @@ address and your email, task-time keyword, work hours per weekday, the
 minimum usable gap, reserved time, default duration, estimate factor,
 "start by" threshold, whether on-hold tasks count (and for how many work
 days), how many weeks to look ahead (default 4), the
-yellow/red thresholds, and which projects count. Lead-time labels, hold
+yellow/red free-time thresholds, and which projects count. Lead-time labels, hold
 labels and the shared-project rule are shared with the Tasks view.
 
 ## Setup

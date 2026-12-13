@@ -33,9 +33,9 @@ function dueLabel(item, todayKey) {
   return item.due.date.length > 10 ? `${day} at ${TIME_FORMAT.format(new Date(item.due.date))}` : day
 }
 
-function pctLabel(pct) {
-  if (pct === Infinity) return 'no time'
-  return `${Math.round(pct)}%`
+// Free time can go negative (overbooked): "−1.5h".
+function formatSignedHours(h) {
+  return h < -0.004 ? `−${formatHours(-h)}` : formatHours(h)
 }
 
 function TaskLink({ task, openInDesktopApp }) {
@@ -145,26 +145,28 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
 }
 
 function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp }) {
-  const over = day.taskHours - day.capacityHours
+  const noTaskTime = day.capacityHours <= 0.01 && day.taskHours <= 0.05
   return (
     <li className={`fc-day fc-day-${day.status}`}>
-      <button type="button" className="fc-day-head" aria-expanded={expanded} onClick={onToggle}>
+      <button type="button" className="fc-day-head fc-grid" aria-expanded={expanded} onClick={onToggle}>
         <span className="fc-day-name">{dayLabel(day.key, todayKey)}</span>
         <DayBar day={day} />
-        <span className="fc-day-hours">
-          {day.capacityHours <= 0.01 && day.taskHours <= 0.05 ? (
-            <span className="fc-muted">{day.isWorkday ? 'no task time' : 'off'}</span>
-          ) : (
-            <>
-              {formatHours(day.taskHours)} <span className="fc-muted">/ {formatHours(day.capacityHours)}</span>
-            </>
-          )}
-        </span>
-        <span className={`fc-pct fc-pct-${day.status}`}>
-          {day.status === 'off' ? '' : pctLabel(day.pct)}
-        </span>
+        {noTaskTime ? (
+          <span className="fc-day-none fc-muted">{day.isWorkday ? 'no task time' : 'off'}</span>
+        ) : (
+          <>
+            <span className="fc-num" title="Meetings, reserved time and gaps too short to use">
+              {formatHours(day.busyHours)}
+            </span>
+            <span className="fc-num" title="Planned task work">
+              {formatHours(day.taskHours)}
+            </span>
+            <span className={`fc-num fc-free fc-free-${day.status}`} title="Task time left over">
+              {formatSignedHours(day.freeHours)}
+            </span>
+          </>
+        )}
       </button>
-      {over > 0.05 && !expanded && <div className="fc-over">{formatHours(over)} more than fits</div>}
       {expanded && <DayDetail day={day} todayKey={todayKey} openInDesktopApp={openInDesktopApp} />}
     </li>
   )
@@ -216,11 +218,11 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
         </div>
         <div className={`fc-stat${totals.redDays ? ' fc-stat-red' : ''}`}>
           <span className="fc-stat-value">{totals.redDays}</span>
-          <span className="fc-stat-label">{totals.redDays === 1 ? 'day over' : 'days over'}</span>
+          <span className="fc-stat-label">{totals.redDays === 1 ? 'red day' : 'red days'}</span>
         </div>
         <div className={`fc-stat${totals.yellowDays ? ' fc-stat-yellow' : ''}`}>
           <span className="fc-stat-value">{totals.yellowDays}</span>
-          <span className="fc-stat-label">{totals.yellowDays === 1 ? 'tight day' : 'tight days'}</span>
+          <span className="fc-stat-label">{totals.yellowDays === 1 ? 'yellow day' : 'yellow days'}</span>
         </div>
       </div>
       <p className="fc-caption">
@@ -289,14 +291,23 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
       )}
 
       {weeks.map((week) => {
-        const taskHours = week.days.reduce((s, d) => s + d.taskHours, 0)
-        const capacity = week.days.reduce((s, d) => s + d.capacityHours, 0)
+        const sum = (key) => week.days.reduce((s, d) => s + d[key], 0)
         return (
           <section key={week.monday} className="fc-week">
-            <div className="fc-week-head">
-              <span>Week of {SHORT_DATE.format(new Date(week.monday))}</span>
-              <span className="fc-week-total">
-                {formatHours(taskHours)} / {formatHours(capacity)}
+            <div className="fc-week-head fc-grid">
+              <span className="fc-week-name">Week of {SHORT_DATE.format(new Date(week.monday))}</span>
+              <span />
+              <span className="fc-num" title="Meetings, reserved time and short gaps this week">
+                <span className="fc-col-label">Busy</span>
+                {formatHours(sum('busyHours'))}
+              </span>
+              <span className="fc-num" title="Planned task work this week">
+                <span className="fc-col-label">Tasks</span>
+                {formatHours(sum('taskHours'))}
+              </span>
+              <span className="fc-num" title="Task time left over this week">
+                <span className="fc-col-label">Free</span>
+                {formatSignedHours(sum('freeHours'))}
               </span>
             </div>
             <ul className="fc-days">
@@ -360,6 +371,7 @@ function Legend() {
       <span><i className="fc-seg-meetings" />Meetings</span>
       <span><i className="fc-seg-gaps" />Short gaps</span>
       <span><i className="fc-seg-reserved" />Reserved</span>
+      <span className="fc-legend-note">(together: Busy)</span>
       <span><i className="fc-seg-tasks fc-ok" />Tasks</span>
       <span><i className="fc-seg-free" />Free</span>
     </div>

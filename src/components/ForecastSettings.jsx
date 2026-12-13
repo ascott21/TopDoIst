@@ -314,24 +314,27 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
 
         <Section id="colors" title="Day colors" {...sectionProps}>
           <NumberField
-            label="Yellow from"
-            value={settings.yellowPct}
-            min={1}
-            max={500}
-            step={5}
-            suffix="% booked"
-            onCommit={(yellowPct) => set({ yellowPct, redPct: Math.max(settings.redPct, yellowPct) })}
+            label="Yellow when free time is under"
+            value={settings.yellowFreeHours}
+            min={-24}
+            max={24}
+            step={0.5}
+            suffix="h"
+            onCommit={(yellowFreeHours) => set({ yellowFreeHours, redFreeHours: Math.min(settings.redFreeHours, yellowFreeHours) })}
           />
           <NumberField
-            label="Red above"
-            value={settings.redPct}
-            min={settings.yellowPct}
-            max={500}
-            step={5}
-            suffix="% booked"
-            onCommit={(redPct) => set({ redPct })}
+            label="Red when free time is under"
+            value={settings.redFreeHours}
+            min={-24}
+            max={settings.yellowFreeHours}
+            step={0.5}
+            suffix="h"
+            onCommit={(redFreeHours) => set({ redFreeHours })}
           />
-          <span className="weight-hint">“Booked” is task work as a share of the day's task time.</span>
+          <span className="weight-hint">
+            “Free” is task time left after the day's planned task work. Red at 0 means the day is
+            overbooked.
+          </span>
         </Section>
 
         <Section

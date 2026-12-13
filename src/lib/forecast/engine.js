@@ -520,12 +520,17 @@ export function buildForecast({
     allocations.sort((a, b) => Number(b.item.isAsap) - Number(a.item.isAsap) || b.hours - a.hours)
     const taskHours = loads[d]
     const cap = cd.capacityHours
-    const pct = cap > EPS ? (taskHours / cap) * 100 : taskHours > 0.05 ? Infinity : 0
+    // The day's three numbers: busy (meetings, reserved time and gaps too
+    // short to use — everything that isn't task time), tasks, and free
+    // (task time left over; negative when overbooked). They add up to the
+    // work day. Colors go by how little free time is left.
+    const busyHours = (cd.meetingMinutes + cd.reservedMinutes + cd.gapMinutes) / 60
+    const freeHours = cap - taskHours
     let status = 'ok'
     if (cap <= EPS && taskHours <= 0.05) status = 'off'
-    else if (pct > settings.redPct + 0.5) status = 'red'
-    else if (pct >= settings.yellowPct) status = 'yellow'
-    return { ...cd, taskHours, asapHours: asapLoads[d], pct, status, allocations }
+    else if (freeHours < settings.redFreeHours - 0.05) status = 'red'
+    else if (freeHours < settings.yellowFreeHours - 0.05) status = 'yellow'
+    return { ...cd, taskHours, asapHours: asapLoads[d], busyHours, freeHours, status, allocations }
   })
 
   const horizonTaskHours = days.reduce((s, d) => s + d.taskHours, 0)

@@ -943,13 +943,69 @@ select {
 }
 
 .fc-week-head {
-  display: flex;
-  justify-content: space-between;
   font-size: 0.8rem;
+  color: var(--text-muted);
+  padding: 0 0.75rem 0.35rem;
+  align-items: end;
+}
+
+.fc-week-name {
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
-  padding: 0 0.1rem 0.35rem;
+  white-space: nowrap;
+}
+
+.fc-col-label {
+  display: block;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Day rows and week headers share columns: name | bar | busy | tasks | free */
+.fc-grid {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 3.4rem 3.4rem 3.6rem;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.fc-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fc-day-none {
+  grid-column: 3 / -1;
+  text-align: right;
+}
+
+.fc-free {
+  justify-self: end;
+  padding: 0.05rem 0.4rem;
+  margin-right: -0.4rem;
+  border-radius: 999px;
+}
+
+.fc-free-yellow {
+  color: #fff;
+  background: var(--fc-yellow);
+  font-weight: 600;
+}
+
+.fc-free-red {
+  color: #fff;
+  background: var(--fc-red);
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .fc-grid {
+    grid-template-columns: 4.6rem 1fr 2.7rem 2.7rem 3rem;
+    gap: 0.4rem;
+    font-size: 0.82rem;
+  }
 }
 
 .fc-days {
@@ -968,10 +1024,6 @@ select {
 
 .fc-day-head {
   width: 100%;
-  display: grid;
-  grid-template-columns: 7.5rem 1fr 6.5rem 3.6rem;
-  align-items: center;
-  gap: 0.75rem;
   border: none;
   border-radius: 0;
   background: none;
@@ -988,50 +1040,8 @@ select {
   white-space: nowrap;
 }
 
-.fc-day-off .fc-day-name,
-.fc-day-off .fc-day-hours {
+.fc-day-off .fc-day-name {
   color: var(--text-muted);
-}
-
-.fc-day-hours {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.fc-pct {
-  justify-self: end;
-  font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  padding: 0.1rem 0.4rem;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.fc-pct-ok {
-  color: var(--text-muted);
-}
-
-.fc-pct-yellow {
-  color: #fff;
-  background: var(--fc-yellow);
-}
-
-.fc-pct-red {
-  color: #fff;
-  background: var(--fc-red);
-}
-
-@media (max-width: 480px) {
-  .fc-day-head {
-    grid-template-columns: 5.2rem 1fr 3.2rem;
-    gap: 0.5rem;
-  }
-
-  .fc-day-hours {
-    display: none;
-  }
 }
 
 .fc-bar {
@@ -1078,14 +1088,6 @@ select {
 
 .fc-seg-free {
   background: var(--fc-free);
-}
-
-.fc-over {
-  font-size: 0.75rem;
-  color: var(--fc-red);
-  text-align: right;
-  padding: 0 0.75rem 0.5rem;
-  margin-top: -0.3rem;
 }
 
 .fc-detail {
@@ -1207,6 +1209,10 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+.fc-legend-note {
+  margin-left: -0.6rem;
 }
 
 .fc-legend i {
