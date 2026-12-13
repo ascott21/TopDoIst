@@ -1,7 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
 import { taskUrl, formatDue } from '../lib/taskDisplay'
 import PriorityDot from './PriorityDot'
+import SectionToggle from './SectionToggle'
+
+// Which Forecast sections are collapsed (Crunches, Start by, and weeks as
+// "week:YYYY-MM-DD" of their Monday). Everything starts open; remembered in
+// this browser like the Tasks view's sections.
+const COLLAPSED_KEY = 'topdoist:forecastCollapsed'
+
+function loadCollapsed() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY))
+    return new Set(Array.isArray(raw) ? raw : [])
+  } catch {
+    return new Set()
+  }
+}
 
 const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
@@ -40,7 +55,10 @@ function formatSignedHours(h) {
 
 function TaskLink({ task, openInDesktopApp }) {
   return (
-    <a href={taskUrl(task, { desktopApp: openInDesktopApp })} {...(openInDesktopApp ? {} : { target: '_blank', rel: 'noreferrer' })}>
+    <a
+      href={taskUrl(task, { desktopApp: openInDesktopApp })}
+      {...(openInDesktopApp ? {} : { target: '_blank', rel: 'noreferrer' })}
+    >
       {task.content}
     </a>
   )
@@ -64,7 +82,9 @@ function DayBar({ day }) {
   return (
     <div className="fc-bar" aria-hidden="true">
       {segments.map(([cls, h]) =>
-        h > 0.01 ? <span key={cls} className={`fc-seg fc-seg-${cls}`} style={{ width: `${(h / total) * 100}%` }} /> : null,
+        h > 0.01 ? (
+          <span key={cls} className={`fc-seg fc-seg-${cls}`} style={{ width: `${(h / total) * 100}%` }} />
+        ) : null,
       )}
     </div>
   )
@@ -88,8 +108,8 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
           <>
             Work day {formatHours(day.workMinutes / 60)} − meetings {formatHours(day.meetingMinutes / 60)}
             {day.gapMinutes > 0.5 && <> − short gaps {formatHours(day.gapMinutes / 60)}</>}
-            {day.reservedMinutes > 0.5 && <> − reserved {formatHours(day.reservedMinutes / 60)}</>}
-            {' '}= <strong>{formatHours(day.capacityHours)}</strong> for tasks
+            {day.reservedMinutes > 0.5 && <> − reserved {formatHours(day.reservedMinutes / 60)}</>} ={' '}
+            <strong>{formatHours(day.capacityHours)}</strong> for tasks
           </>
         ) : (
           'Not a work day'
@@ -188,6 +208,15 @@ function groupWeeks(days) {
 
 export default function ForecastView({ forecast, calendarState, settings, onOpenSettings, openInDesktopApp }) {
   const [expanded, setExpanded] = useState(() => new Set())
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const isOpen = (id) => !collapsed.has(id)
+  const toggleSection = (id) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const toggle = (key) =>
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -200,6 +229,21 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
   // Non-work days with nothing on them would just be noise.
   const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
   const weeks = groupWeeks(shown)
+  const weekId = (week) => `week:${dayKey(new Date(week.monday))}`
+
+  // Saved, dropping weeks that have scrolled out of view.
+  const currentWeekIds = weeks.map(weekId).join(',')
+  useEffect(() => {
+    const keep = new Set(currentWeekIds.split(','))
+    try {
+      localStorage.setItem(
+        COLLAPSED_KEY,
+        JSON.stringify([...collapsed].filter((id) => !id.startsWith('week:') || keep.has(id))),
+      )
+    } catch {
+      // ignore storage failures
+    }
+  }, [collapsed, currentWeekIds])
   // Day indexes (0 = today) can run past the horizon for crunch ranges.
   const idxKey = (i) => days[i]?.key ?? dayKey(addDays(keyToDate(todayKey), i))
 
@@ -232,71 +276,109 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
 
       {crunches.length > 0 && (
         <section className="fc-card fc-card-alert">
-          <h3>Crunches</h3>
-          <p className="fc-card-hint">
-            The work that has to start and finish in these ranges is more than the time in them. Moving
-            work around inside the range can't fix it — something has to move out, shrink, or get help.
-          </p>
-          <ul className="fc-list">
-            {crunches.map((c) => (
-              <li key={`${c.start}-${c.end}`}>
-                <strong>{rangeLabel(idxKey(c.start), idxKey(c.end))}</strong>:{' '}
-                {c.capacity < 0.05 ? (
-                  <>{formatHours(c.demand)} of work and no task time (check its lead time or your time off)</>
-                ) : (
-                  <>
-                    {formatHours(c.short)} short — {formatHours(c.demand)} of work, {formatHours(c.capacity)} of task time
-                  </>
-                )}
-                <span className="fc-list-sub">
-                  {[...c.items]
-                    .sort((a, b) => b.hours - a.hours)
-                    .slice(0, 4)
-                    .map((it) => `${it.task.content} (${formatHours(it.hours)})`)
-                    .join(' · ')}
-                  {c.items.length > 4 && ` · +${c.items.length - 4} more`}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <SectionToggle
+            title="Crunches"
+            count={crunches.length}
+            expanded={isOpen('crunches')}
+            onToggle={() => toggleSection('crunches')}
+          />
+          {isOpen('crunches') && (
+            <>
+              <p className="fc-card-hint">
+                The work that has to start and finish in these ranges is more than the time in them. Moving work around
+                inside the range can't fix it — something has to move out, shrink, or get help.
+              </p>
+              <ul className="fc-list">
+                {crunches.map((c) => (
+                  <li key={`${c.start}-${c.end}`}>
+                    <strong>{rangeLabel(idxKey(c.start), idxKey(c.end))}</strong>:{' '}
+                    {c.capacity < 0.05 ? (
+                      <>{formatHours(c.demand)} of work and no task time (check its lead time or your time off)</>
+                    ) : (
+                      <>
+                        {formatHours(c.short)} short — {formatHours(c.demand)} of work, {formatHours(c.capacity)} of
+                        task time
+                      </>
+                    )}
+                    <span className="fc-list-sub">
+                      {[...c.items]
+                        .sort((a, b) => b.hours - a.hours)
+                        .slice(0, 4)
+                        .map((it) => `${it.task.content} (${formatHours(it.hours)})`)
+                        .join(' · ')}
+                      {c.items.length > 4 && ` · +${c.items.length - 4} more`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       )}
 
       {startBy.length > 0 && (
         <section className="fc-card">
-          <h3>Start by</h3>
-          <p className="fc-card-hint">
-            The last day each bigger task can start and still be done on time, given everything else
-            due around it.
-          </p>
-          <ul className="fc-list">
-            {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
-              <li key={item.id} className={cantFit || latestStart <= 0 ? 'fc-urgent' : undefined}>
-                <strong>
-                  {cantFit
-                    ? `${formatHours(shortHours)} short`
-                    : latestStart <= 0
-                      ? 'Today'
-                      : dayLabel(idxKey(latestStart), todayKey)}
-                </strong>{' '}
-                <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
-                <span className="fc-muted">
-                  {formatHours(item.hours)} · due {dueLabel(item, todayKey)}
-                  {item.held && ' · on hold'}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <SectionToggle
+            title="Start by"
+            count={startBy.length}
+            expanded={isOpen('startBy')}
+            onToggle={() => toggleSection('startBy')}
+          />
+          {isOpen('startBy') && (
+            <>
+              <p className="fc-card-hint">
+                The last day each bigger task can start and still be done on time, given everything else due around it.
+              </p>
+              <ul className="fc-list">
+                {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
+                  <li key={item.id} className={cantFit || latestStart <= 0 ? 'fc-urgent' : undefined}>
+                    <strong>
+                      {cantFit
+                        ? `${formatHours(shortHours)} short`
+                        : latestStart <= 0
+                          ? 'Today'
+                          : dayLabel(idxKey(latestStart), todayKey)}
+                    </strong>{' '}
+                    <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
+                    <span className="fc-muted">
+                      {formatHours(item.hours)} · due {dueLabel(item, todayKey)}
+                      {item.held && ' · on hold'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       )}
 
       {weeks.map((week) => {
         const sum = (key) => week.days.reduce((s, d) => s + d[key], 0)
+        const id = weekId(week)
+        const open = isOpen(id)
+        const red = week.days.filter((d) => d.status === 'red').length
+        const yellow = week.days.filter((d) => d.status === 'yellow').length
         return (
-          <section key={week.monday} className="fc-week">
+          <section key={week.monday} className={`fc-week${open ? '' : ' is-collapsed'}`}>
             <div className="fc-week-head fc-grid">
-              <span className="fc-week-name">Week of {SHORT_DATE.format(new Date(week.monday))}</span>
-              <span />
+              {/* Totals stay visible while collapsed, like Up Next's queued time. */}
+              <button
+                type="button"
+                className="section-toggle fc-week-toggle"
+                aria-expanded={open}
+                onClick={() => toggleSection(id)}
+              >
+                <span className="section-chevron" aria-hidden="true">
+                  {open ? '▾' : '▸'}
+                </span>
+                Week of {SHORT_DATE.format(new Date(week.monday))}
+                {!open && (red > 0 || yellow > 0) && (
+                  <span className="fc-week-flags">
+                    {red > 0 && <span className="fc-flag fc-flag-red">{red} red</span>}
+                    {yellow > 0 && <span className="fc-flag fc-flag-yellow">{yellow} yellow</span>}
+                  </span>
+                )}
+              </button>
               <span className="fc-num" title="Meetings, reserved time and short gaps this week">
                 <span className="fc-col-label">Busy</span>
                 {formatHours(sum('busyHours'))}
@@ -310,18 +392,20 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                 {formatSignedHours(sum('freeHours'))}
               </span>
             </div>
-            <ul className="fc-days">
-              {week.days.map((day) => (
-                <DayRow
-                  key={day.key}
-                  day={day}
-                  todayKey={todayKey}
-                  expanded={expanded.has(day.key)}
-                  onToggle={() => toggle(day.key)}
-                  openInDesktopApp={openInDesktopApp}
-                />
-              ))}
-            </ul>
+            {open && (
+              <ul className="fc-days">
+                {week.days.map((day) => (
+                  <DayRow
+                    key={day.key}
+                    day={day}
+                    todayKey={todayKey}
+                    expanded={expanded.has(day.key)}
+                    onToggle={() => toggle(day.key)}
+                    openInDesktopApp={openInDesktopApp}
+                  />
+                ))}
+              </ul>
+            )}
           </section>
         )
       })}
@@ -368,12 +452,27 @@ function CalendarStatus({ calendarState, settings, onOpenSettings }) {
 function Legend() {
   return (
     <div className="fc-legend" aria-hidden="true">
-      <span><i className="fc-seg-meetings" />Meetings</span>
-      <span><i className="fc-seg-gaps" />Short gaps</span>
-      <span><i className="fc-seg-reserved" />Reserved</span>
+      <span>
+        <i className="fc-seg-meetings" />
+        Meetings
+      </span>
+      <span>
+        <i className="fc-seg-gaps" />
+        Short gaps
+      </span>
+      <span>
+        <i className="fc-seg-reserved" />
+        Reserved
+      </span>
       <span className="fc-legend-note">(together: Busy)</span>
-      <span><i className="fc-seg-tasks fc-ok" />Tasks</span>
-      <span><i className="fc-seg-free" />Free</span>
+      <span>
+        <i className="fc-seg-tasks fc-ok" />
+        Tasks
+      </span>
+      <span>
+        <i className="fc-seg-free" />
+        Free
+      </span>
     </div>
   )
 }
@@ -383,9 +482,8 @@ function Notes({ notes, settings }) {
   if (notes.unexpanded.length) {
     lines.push(
       <>
-        Couldn't read the repeat pattern of{' '}
-        {notes.unexpanded.map((t) => `"${t.content}" (${t.due.string})`).join(', ')} — only the next
-        occurrence is counted.
+        Couldn't read the repeat pattern of {notes.unexpanded.map((t) => `"${t.content}" (${t.due.string})`).join(', ')}{' '}
+        — only the next occurrence is counted.
       </>,
     )
   }
@@ -417,7 +515,11 @@ function Notes({ notes, settings }) {
   if (notes.held.length) {
     lines.push(
       <>
-        Not counted: {notes.held.length} on hold{settings.includeHeld ? ' with no due date' : ''} ({notes.held.map((t) => t.content).slice(0, 3).join(', ')}
+        Not counted: {notes.held.length} on hold{settings.includeHeld ? ' with no due date' : ''} (
+        {notes.held
+          .map((t) => t.content)
+          .slice(0, 3)
+          .join(', ')}
         {notes.held.length > 3 ? ', …' : ''}).
       </>,
     )

@@ -430,6 +430,11 @@ down wherever any task has room to move).
   schedule (latest deadlines first, filled backward) that accounts for
   everything else due around it.
 
+Crunches, Start by and each week are collapsible, like the Tasks view's
+sections (everything starts open; remembered in this browser). A
+collapsed week keeps its Busy / Tasks / Free totals in view, plus a count
+of red and yellow days.
+
 ### Calendar connection
 
 The calendar comes in through its **secret iCal address** (Google
