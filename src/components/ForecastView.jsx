@@ -1,0 +1,404 @@
+import { useState } from 'react'
+import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
+import { taskUrl, formatDue } from '../lib/taskDisplay'
+import PriorityDot from './PriorityDot'
+
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+// 0.75 -> "45m", 2.25 -> "2.3h"
+export function formatHours(h) {
+  if (!(h > 0.004)) return '0h'
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`
+  return `${Math.round(h * 10) / 10}h`
+}
+
+function dayLabel(key, todayKey) {
+  if (key === todayKey) return 'Today'
+  return DAY_FORMAT.format(keyToDate(key))
+}
+
+function rangeLabel(startKey, endKey) {
+  if (startKey === endKey) return DAY_FORMAT.format(keyToDate(startKey))
+  const a = keyToDate(startKey)
+  const b = keyToDate(endKey)
+  return `${WEEKDAY_FORMAT.format(a)} ${SHORT_DATE.format(a)} – ${WEEKDAY_FORMAT.format(b)} ${SHORT_DATE.format(b)}`
+}
+
+function pctLabel(pct) {
+  if (pct === Infinity) return 'no time'
+  return `${Math.round(pct)}%`
+}
+
+function TaskLink({ task, openInDesktopApp }) {
+  return (
+    <a href={taskUrl(task, { desktopApp: openInDesktopApp })} {...(openInDesktopApp ? {} : { target: '_blank', rel: 'noreferrer' })}>
+      {task.content}
+    </a>
+  )
+}
+
+// The day's work window as one bar: meetings, short gaps, reserved time,
+// then task load against what's left. Anything past capacity is shown as
+// an overflow note rather than stretching the bar.
+function DayBar({ day }) {
+  const total = day.workMinutes / 60
+  if (total <= 0) return <div className="fc-bar fc-bar-empty" aria-hidden="true" />
+  const capacity = day.capacityHours
+  const placed = Math.min(day.taskHours, capacity)
+  const segments = [
+    ['meetings', day.meetingMinutes / 60],
+    ['gaps', day.gapMinutes / 60],
+    ['reserved', day.reservedMinutes / 60],
+    [`tasks fc-${day.status}`, placed],
+    ['free', Math.max(0, capacity - placed)],
+  ]
+  return (
+    <div className="fc-bar" aria-hidden="true">
+      {segments.map(([cls, h]) =>
+        h > 0.01 ? <span key={cls} className={`fc-seg fc-seg-${cls}`} style={{ width: `${(h / total) * 100}%` }} /> : null,
+      )}
+    </div>
+  )
+}
+
+function eventTime(ev, dayDate) {
+  if (ev.allDay) return 'All day'
+  const start = new Date(ev.start)
+  const end = new Date(ev.end)
+  const startsBefore = start < dayDate
+  const endsAfter = end > addDays(dayDate, 1)
+  return `${startsBefore ? '…' : TIME_FORMAT.format(start)}–${endsAfter ? '…' : TIME_FORMAT.format(end)}`
+}
+
+function DayDetail({ day, todayKey, openInDesktopApp }) {
+  const events = day.events.filter((e) => !e.allDay || e.busy || e.reason !== 'free')
+  return (
+    <div className="fc-detail">
+      <div className="fc-detail-numbers">
+        {day.isWorkday ? (
+          <>
+            Work day {formatHours(day.workMinutes / 60)} − meetings {formatHours(day.meetingMinutes / 60)}
+            {day.gapMinutes > 0.5 && <> − short gaps {formatHours(day.gapMinutes / 60)}</>}
+            {day.reservedMinutes > 0.5 && <> − reserved {formatHours(day.reservedMinutes / 60)}</>}
+            {' '}= <strong>{formatHours(day.capacityHours)}</strong> for tasks
+          </>
+        ) : (
+          'Not a work day'
+        )}
+      </div>
+
+      {day.allocations.length > 0 && (
+        <ul className="fc-alloc-list">
+          {day.allocations.map(({ item, hours }) => (
+            <li key={item.id} className="fc-alloc">
+              <span className="fc-alloc-hours">{formatHours(hours)}</span>
+              <span className="fc-alloc-body">
+                <span className="fc-alloc-title">
+                  <PriorityDot priority={item.task.priority} />
+                  <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />
+                </span>
+                <span className="fc-alloc-meta">
+                  {item.isAsap ? (
+                    <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
+                  ) : (
+                    <span>due {item.dueKey === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(item.dueKey))}</span>
+                  )}
+                  <span>{formatHours(item.hours)} total</span>
+                  {item.occurrence > 0 && <span className="fc-tag">repeat</span>}
+                  {item.usedDefault && <span className="fc-tag">default estimate</span>}
+                  {item.preds.length > 0 && (
+                    <span className="fc-tag" title={item.preds.map((p) => p.task.content).join('\n')}>
+                      after {item.preds.length === 1 ? item.preds[0].task.content : `${item.preds.length} blockers`}
+                    </span>
+                  )}
+                  {item.squeezed && <span className="fc-tag fc-tag-red">chain can't fit before due</span>}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {events.length > 0 && (
+        <ul className="fc-event-list">
+          {events.map((ev) => (
+            <li key={ev.id ?? `${ev.summary}${ev.start}`} className={`fc-event${ev.busy ? '' : ' fc-event-ignored'}`}>
+              <span className="fc-event-time">{eventTime(ev, day.date)}</span>
+              <span className="fc-event-title">{ev.summary}</span>
+              {ev.reason !== 'busy' && <span className="fc-tag">{ev.reason}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp }) {
+  const over = day.taskHours - day.capacityHours
+  return (
+    <li className={`fc-day fc-day-${day.status}`}>
+      <button type="button" className="fc-day-head" aria-expanded={expanded} onClick={onToggle}>
+        <span className="fc-day-name">{dayLabel(day.key, todayKey)}</span>
+        <DayBar day={day} />
+        <span className="fc-day-hours">
+          {day.capacityHours <= 0.01 && day.taskHours <= 0.05 ? (
+            <span className="fc-muted">{day.isWorkday ? 'no task time' : 'off'}</span>
+          ) : (
+            <>
+              {formatHours(day.taskHours)} <span className="fc-muted">/ {formatHours(day.capacityHours)}</span>
+            </>
+          )}
+        </span>
+        <span className={`fc-pct fc-pct-${day.status}`}>
+          {day.status === 'off' ? '' : pctLabel(day.pct)}
+        </span>
+      </button>
+      {over > 0.05 && !expanded && <div className="fc-over">{formatHours(over)} more than fits</div>}
+      {expanded && <DayDetail day={day} todayKey={todayKey} openInDesktopApp={openInDesktopApp} />}
+    </li>
+  )
+}
+
+function groupWeeks(days) {
+  const weeks = []
+  for (const day of days) {
+    const monday = addDays(day.date, -((day.date.getDay() + 6) % 7)).getTime()
+    let week = weeks[weeks.length - 1]
+    if (!week || week.monday !== monday) {
+      week = { monday, days: [] }
+      weeks.push(week)
+    }
+    week.days.push(day)
+  }
+  return weeks
+}
+
+export default function ForecastView({ forecast, calendarState, settings, onOpenSettings, openInDesktopApp }) {
+  const [expanded, setExpanded] = useState(() => new Set())
+  const toggle = (key) =>
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+
+  const { days, totals, crunches, startBy, notes, todayKey } = forecast
+  // Non-work days with nothing on them would just be noise.
+  const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
+  const weeks = groupWeeks(shown)
+  // Day indexes (0 = today) can run past the horizon for crunch ranges.
+  const idxKey = (i) => days[i]?.key ?? dayKey(addDays(keyToDate(todayKey), i))
+
+  return (
+    <div className="forecast">
+      <CalendarStatus calendarState={calendarState} settings={settings} onOpenSettings={onOpenSettings} />
+
+      <div className="fc-summary">
+        <div className="fc-stat">
+          <span className="fc-stat-value">{formatHours(totals.taskHours)}</span>
+          <span className="fc-stat-label">of task work</span>
+        </div>
+        <div className="fc-stat">
+          <span className="fc-stat-value">{formatHours(totals.capacityHours)}</span>
+          <span className="fc-stat-label">of task time</span>
+        </div>
+        <div className={`fc-stat${totals.redDays ? ' fc-stat-red' : ''}`}>
+          <span className="fc-stat-value">{totals.redDays}</span>
+          <span className="fc-stat-label">{totals.redDays === 1 ? 'day over' : 'days over'}</span>
+        </div>
+        <div className={`fc-stat${totals.yellowDays ? ' fc-stat-yellow' : ''}`}>
+          <span className="fc-stat-value">{totals.yellowDays}</span>
+          <span className="fc-stat-label">{totals.yellowDays === 1 ? 'tight day' : 'tight days'}</span>
+        </div>
+      </div>
+      <p className="fc-caption">
+        Next {settings.horizonWeeks} {settings.horizonWeeks === 1 ? 'week' : 'weeks'}
+        {totals.overdueHours > 0.01 && <> · includes {formatHours(totals.overdueHours)} overdue, placed first</>}
+      </p>
+
+      {crunches.length > 0 && (
+        <section className="fc-card fc-card-alert">
+          <h3>Crunches</h3>
+          <p className="fc-card-hint">
+            The work that has to start and finish in these ranges is more than the time in them. Moving
+            work around inside the range can't fix it — something has to move out, shrink, or get help.
+          </p>
+          <ul className="fc-list">
+            {crunches.map((c) => (
+              <li key={`${c.start}-${c.end}`}>
+                <strong>{rangeLabel(idxKey(c.start), idxKey(c.end))}</strong>:{' '}
+                {c.capacity < 0.05 ? (
+                  <>{formatHours(c.demand)} of work and no task time (check its lead time or your time off)</>
+                ) : (
+                  <>
+                    {formatHours(c.short)} short — {formatHours(c.demand)} of work, {formatHours(c.capacity)} of task time
+                  </>
+                )}
+                <span className="fc-list-sub">
+                  {[...c.items]
+                    .sort((a, b) => b.hours - a.hours)
+                    .slice(0, 4)
+                    .map((it) => `${it.task.content} (${formatHours(it.hours)})`)
+                    .join(' · ')}
+                  {c.items.length > 4 && ` · +${c.items.length - 4} more`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {startBy.length > 0 && (
+        <section className="fc-card">
+          <h3>Start by</h3>
+          <p className="fc-card-hint">
+            The last day each bigger task can start and still be done on time, given everything else
+            due around it.
+          </p>
+          <ul className="fc-list">
+            {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
+              <li key={item.id} className={cantFit || latestStart <= 0 ? 'fc-urgent' : undefined}>
+                <strong>
+                  {cantFit
+                    ? `${formatHours(shortHours)} short`
+                    : latestStart <= 0
+                      ? 'Today'
+                      : dayLabel(idxKey(latestStart), todayKey)}
+                </strong>{' '}
+                <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
+                <span className="fc-muted">
+                  {formatHours(item.hours)} · due {DAY_FORMAT.format(keyToDate(item.dueKey))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {weeks.map((week) => {
+        const taskHours = week.days.reduce((s, d) => s + d.taskHours, 0)
+        const capacity = week.days.reduce((s, d) => s + d.capacityHours, 0)
+        return (
+          <section key={week.monday} className="fc-week">
+            <div className="fc-week-head">
+              <span>Week of {SHORT_DATE.format(new Date(week.monday))}</span>
+              <span className="fc-week-total">
+                {formatHours(taskHours)} / {formatHours(capacity)}
+              </span>
+            </div>
+            <ul className="fc-days">
+              {week.days.map((day) => (
+                <DayRow
+                  key={day.key}
+                  day={day}
+                  todayKey={todayKey}
+                  expanded={expanded.has(day.key)}
+                  onToggle={() => toggle(day.key)}
+                  openInDesktopApp={openInDesktopApp}
+                />
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+
+      <Legend />
+      <Notes notes={notes} settings={settings} />
+    </div>
+  )
+}
+
+function CalendarStatus({ calendarState, settings, onOpenSettings }) {
+  if (!settings.icalUrl) {
+    return (
+      <div className="fc-banner">
+        No calendar connected, so meetings aren't counted yet.{' '}
+        <button type="button" className="link-button" onClick={onOpenSettings}>
+          Add your calendar's secret iCal address
+        </button>
+      </div>
+    )
+  }
+  if (calendarState.error) {
+    return (
+      <div className="fc-banner fc-banner-error">
+        Calendar: {calendarState.error}{' '}
+        <button type="button" className="link-button" onClick={calendarState.refresh}>
+          Try again
+        </button>
+      </div>
+    )
+  }
+  if (!calendarState.calendar) {
+    return <div className="fc-banner">Loading calendar…</div>
+  }
+  return (
+    <div className="fc-status">
+      Calendar{calendarState.calendar.name ? `: ${calendarState.calendar.name}` : ''} · updated{' '}
+      {TIME_FORMAT.format(calendarState.fetchedAt)}
+      {calendarState.loading && ' · refreshing…'}
+    </div>
+  )
+}
+
+function Legend() {
+  return (
+    <div className="fc-legend" aria-hidden="true">
+      <span><i className="fc-seg-meetings" />Meetings</span>
+      <span><i className="fc-seg-gaps" />Short gaps</span>
+      <span><i className="fc-seg-reserved" />Reserved</span>
+      <span><i className="fc-seg-tasks fc-ok" />Tasks</span>
+      <span><i className="fc-seg-free" />Free</span>
+    </div>
+  )
+}
+
+function Notes({ notes, settings }) {
+  const lines = []
+  if (notes.unexpanded.length) {
+    lines.push(
+      <>
+        Couldn't read the repeat pattern of{' '}
+        {notes.unexpanded.map((t) => `"${t.content}" (${t.due.string})`).join(', ')} — only the next
+        occurrence is counted.
+      </>,
+    )
+  }
+  if (notes.defaultCount) {
+    lines.push(
+      <>
+        {notes.defaultCount} {notes.defaultCount === 1 ? 'task has' : 'tasks have'} no duration and{' '}
+        {notes.defaultCount === 1 ? 'uses' : 'use'} the {formatHours(settings.defaultDurationMinutes / 60)} default.
+      </>,
+    )
+  }
+  if (settings.estimateFactor !== 1) lines.push(<>Estimates are multiplied by {settings.estimateFactor}.</>)
+  if (notes.undated.length) {
+    lines.push(
+      <>
+        Not counted: {notes.undated.length} {notes.undated.length === 1 ? 'task' : 'tasks'} with no due date.
+      </>,
+    )
+  }
+  if (notes.held.length) {
+    lines.push(
+      <>
+        Not counted: {notes.held.length} on hold ({notes.held.map((t) => t.content).slice(0, 3).join(', ')}
+        {notes.held.length > 3 ? ', …' : ''}).
+      </>,
+    )
+  }
+  if (!lines.length) return null
+  return (
+    <ul className="fc-notes">
+      {lines.map((l, i) => (
+        <li key={i}>{l}</li>
+      ))}
+    </ul>
+  )
+}

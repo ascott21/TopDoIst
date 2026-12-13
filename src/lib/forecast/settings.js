@@ -1,0 +1,141 @@
+// Forecast settings: defaults, validation, and storage. Kept separate from
+// the ranking settings (weights, project filter, …) since the forecast
+// looks at a different slice of tasks — by default just your Work project
+// and its sub-projects. Lead times, hold labels and the shared-project rule
+// are shared with the Tasks view.
+
+const STORAGE_KEY = 'topdoist:forecastSettings'
+
+// 0 = Sunday … 6 = Saturday
+export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export const DEFAULT_FORECAST_SETTINGS = {
+  // Private iCal address (secret). Stored only in this browser.
+  icalUrl: '',
+  // Your address(es) on that calendar, comma-separated — used to recognize
+  // which attendee response is yours (declined / tentative). Google
+  // primary calendars name themselves after your address, so this is often
+  // unnecessary there.
+  selfEmails: '',
+  horizonWeeks: 4,
+  workHours: [
+    { enabled: false, start: '08:30', end: '17:30' },
+    { enabled: true, start: '08:30', end: '17:30' },
+    { enabled: true, start: '08:30', end: '17:30' },
+    { enabled: true, start: '08:30', end: '17:30' },
+    { enabled: true, start: '08:30', end: '17:30' },
+    { enabled: true, start: '08:30', end: '17:30' },
+    { enabled: false, start: '08:30', end: '17:30' },
+  ],
+  // Time set aside every workday, whenever it fits (not at a fixed clock
+  // time, so a lunch-hour meeting doesn't double-count).
+  reserves: [{ id: 'lunch', name: 'Lunch', minutes: 45 }],
+  // Free gaps shorter than this between meetings don't count as task time.
+  minGapMinutes: 30,
+  // Events whose title contains this are time you've blocked for tasks, so
+  // they don't take away task time (the tasks already count it).
+  taskEventKeyword: '[task]',
+  // null = automatic (a project named "Work" and everything under it; all
+  // projects if there's no "Work"). Otherwise an explicit list of ids.
+  projectIds: null,
+  // Minutes assumed for a task with no duration in Todoist.
+  defaultDurationMinutes: 30,
+  // Multiplies every estimate (1.25 = "things take 25% longer than I think").
+  estimateFactor: 1,
+  // Day colors, as % of available task time that's booked.
+  yellowPct: 85,
+  redPct: 100,
+  // Tasks at least this long get a "start by" date.
+  startByMinHours: 2,
+}
+
+function clampNumber(value, min, max, fallback) {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+
+function validClock(value, fallback) {
+  return /^\d{1,2}:\d{2}$/.test(String(value ?? '')) ? value : fallback
+}
+
+export function normalizeForecastSettings(raw) {
+  const d = DEFAULT_FORECAST_SETTINGS
+  if (!raw || typeof raw !== 'object') return structuredClone(d)
+  const workHours = d.workHours.map((def, i) => {
+    const r = Array.isArray(raw.workHours) ? raw.workHours[i] : null
+    return {
+      enabled: typeof r?.enabled === 'boolean' ? r.enabled : def.enabled,
+      start: validClock(r?.start, def.start),
+      end: validClock(r?.end, def.end),
+    }
+  })
+  const reserves = Array.isArray(raw.reserves)
+    ? raw.reserves
+        .map((r, i) => ({
+          id: String(r?.id ?? `r${i}`),
+          name: String(r?.name ?? '').slice(0, 60),
+          minutes: clampNumber(r?.minutes, 0, 600, 0),
+        }))
+        .filter((r) => r.name || r.minutes)
+    : structuredClone(d.reserves)
+  const yellowPct = clampNumber(raw.yellowPct, 1, 500, d.yellowPct)
+  return {
+    icalUrl: typeof raw.icalUrl === 'string' ? raw.icalUrl.trim() : '',
+    selfEmails: typeof raw.selfEmails === 'string' ? raw.selfEmails : '',
+    horizonWeeks: Math.round(clampNumber(raw.horizonWeeks, 1, 12, d.horizonWeeks)),
+    workHours,
+    reserves,
+    minGapMinutes: clampNumber(raw.minGapMinutes, 0, 240, d.minGapMinutes),
+    taskEventKeyword: typeof raw.taskEventKeyword === 'string' ? raw.taskEventKeyword : d.taskEventKeyword,
+    projectIds: Array.isArray(raw.projectIds) ? raw.projectIds.map(String) : null,
+    defaultDurationMinutes: clampNumber(raw.defaultDurationMinutes, 0, 24 * 60, d.defaultDurationMinutes),
+    estimateFactor: clampNumber(raw.estimateFactor, 0.1, 5, d.estimateFactor),
+    yellowPct,
+    redPct: Math.max(yellowPct, clampNumber(raw.redPct, 1, 500, d.redPct)),
+    startByMinHours: clampNumber(raw.startByMinHours, 0, 100, d.startByMinHours),
+  }
+}
+
+export function loadForecastSettings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return normalizeForecastSettings(raw == null ? null : JSON.parse(raw))
+  } catch {
+    return normalizeForecastSettings(null)
+  }
+}
+
+export function saveForecastSettings(settings) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function parseSelfEmails(value) {
+  return String(value ?? '')
+    .split(/[,;\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.includes('@'))
+}
+
+// The projects the forecast covers, as a Set of ids. "Automatic" picks a
+// top-level project named "Work" plus everything nested under it.
+export function resolveForecastProjectIds(settings, projects) {
+  if (Array.isArray(settings.projectIds)) return new Set(settings.projectIds)
+  const work = projects.find((p) => !p.parent_id && p.name.trim().toLowerCase() === 'work')
+  if (!work) return new Set(projects.map((p) => p.id))
+  const ids = new Set([work.id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const p of projects) {
+      if (p.parent_id && ids.has(p.parent_id) && !ids.has(p.id)) {
+        ids.add(p.id)
+        grew = true
+      }
+    }
+  }
+  return ids
+}

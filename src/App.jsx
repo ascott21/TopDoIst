@@ -40,6 +40,13 @@ import TaskTable from './components/TaskTable'
 import UpNext, { UP_NEXT_DROPPABLE_ID } from './components/UpNext'
 import SectionToggle from './components/SectionToggle'
 import DropSection from './components/DropSection'
+import ForecastView from './components/ForecastView'
+import ForecastSettings from './components/ForecastSettings'
+import { buildForecast } from './lib/forecast/engine'
+import { expandCalendar } from './lib/forecast/ical'
+import { addDays, dayKey, keyToDate } from './lib/forecast/days'
+import { loadForecastSettings, normalizeForecastSettings, parseSelfEmails, saveForecastSettings } from './lib/forecast/settings'
+import { useCalendarFeed } from './lib/forecast/useCalendarFeed'
 
 // A local hint for the order of tasks that carry the Up Next label — the
 // label alone decides membership, so ids here for unlabeled tasks are ignored.
@@ -64,6 +71,11 @@ const OPEN_IN_DESKTOP_APP_KEY = 'topdoist:openInDesktopApp'
 const HIDE_SUBTASKS_KEY = 'topdoist:hideSubtasks'
 const WEIGHTS_KEY = 'topdoist:weights'
 const DEFAULT_DURATION_KEY = 'topdoist:defaultDurationMinutes'
+// Which view is showing: the ranked task list or the workload forecast.
+const VIEW_KEY = 'topdoist:view'
+// Calendar events are expanded this far ahead — enough for the forecast's
+// longest look-ahead (it extends past the horizon to cover task windows).
+const CALENDAR_DAYS = 190
 const POLL_INTERVAL_MS = 15000
 // How often to re-check whether a "Not yet" task has opened, independent of
 // the Todoist poll (which pauses while you're mid-drag or the tab is hidden).
@@ -224,6 +236,14 @@ function loadDefaultDurationMinutes() {
   }
 }
 
+function loadView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'forecast' ? 'forecast' : 'tasks'
+  } catch {
+    return 'tasks'
+  }
+}
+
 function loadFocusMode() {
   try {
     return localStorage.getItem(FOCUS_MODE_KEY) === 'true'
@@ -290,6 +310,9 @@ export default function App() {
   const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
   const [searchQuery, setSearchQuery] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [view, setView] = useState(loadView)
+  const [forecastSettings, setForecastSettings] = useState(loadForecastSettings)
+  const [forecastSettingsOpen, setForecastSettingsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [upNextOrder, setUpNextOrder] = useState(loadUpNextOrder)
@@ -417,6 +440,14 @@ export default function App() {
       // ignore storage failures
     }
   }, [openInDesktopApp])
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, view)
+    } catch {
+      // ignore storage failures
+    }
+  }, [view])
+  useEffect(() => saveForecastSettings(forecastSettings), [forecastSettings])
   useEffect(() => {
     try {
       localStorage.setItem(HIDE_SUBTASKS_KEY, String(hideSubtasks))
@@ -625,6 +656,35 @@ export default function App() {
   function toggleSection(section) {
     setSectionsOpen((prev) => ({ ...prev, [section]: !prev[section] }))
   }
+
+  // The workload forecast. The calendar is only fetched while the Forecast
+  // is open; events are expanded once per day (or when the feed or your
+  // address changes), the forecast itself whenever tasks or settings change.
+  const calendarFeed = useCalendarFeed(forecastSettings.icalUrl, view === 'forecast' && !!token)
+  const todayKey = dayKey(now)
+  const calendarOccurrences = useMemo(() => {
+    if (!calendarFeed.calendar) return []
+    const start = keyToDate(todayKey)
+    return expandCalendar(calendarFeed.calendar, {
+      rangeStart: start.getTime(),
+      rangeEnd: addDays(start, CALENDAR_DAYS).getTime(),
+      selfEmails: parseSelfEmails(forecastSettings.selfEmails),
+    })
+  }, [calendarFeed.calendar, todayKey, forecastSettings.selfEmails])
+  const forecast = useMemo(() => {
+    if (view !== 'forecast') return null
+    return buildForecast({
+      tasks,
+      projects,
+      occurrences: calendarOccurrences,
+      settings: forecastSettings,
+      leadTimes,
+      holdLabels,
+      assignmentMode,
+      currentUserId,
+      now,
+    })
+  }, [view, tasks, projects, calendarOccurrences, forecastSettings, leadTimes, holdLabels, assignmentMode, currentUserId, now])
 
   // Purely local — where a task sits within Up Next isn't something
   // Todoist's API can store, so reordering never touches the network.
@@ -879,20 +939,34 @@ export default function App() {
           <h1>TopDoist</h1>
         </div>
         <div className="app-header-actions">
-          <button type="button" onClick={() => loadFromTodoist(token)} disabled={loading}>
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
           <button
             type="button"
-            className={`icon-button ${focusMode ? 'is-active' : ''}`}
-            onClick={() => setFocusMode((f) => !f)}
-            aria-pressed={focusMode}
-            aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode (show only Up Next)'}
-            title={focusMode ? 'Exit focus mode' : 'Focus mode: show only Up Next'}
+            onClick={() => {
+              loadFromTodoist(token)
+              if (view === 'forecast') calendarFeed.refresh()
+            }}
+            disabled={loading}
           >
-            🎯
+            {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Open settings">
+          {view === 'tasks' && (
+            <button
+              type="button"
+              className={`icon-button ${focusMode ? 'is-active' : ''}`}
+              onClick={() => setFocusMode((f) => !f)}
+              aria-pressed={focusMode}
+              aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode (show only Up Next)'}
+              title={focusMode ? 'Exit focus mode' : 'Focus mode: show only Up Next'}
+            >
+              🎯
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => (view === 'forecast' ? setForecastSettingsOpen(true) : setSettingsOpen(true))}
+            aria-label={view === 'forecast' ? 'Open forecast settings' : 'Open settings'}
+          >
             ⚙
           </button>
           <button type="button" className="link-button" onClick={handleSignOut}>
@@ -901,144 +975,185 @@ export default function App() {
         </div>
       </header>
 
+      <div className="view-switch" role="tablist" aria-label="View">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'tasks'}
+          className={view === 'tasks' ? 'is-active' : ''}
+          onClick={() => setView('tasks')}
+        >
+          Tasks
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'forecast'}
+          className={view === 'forecast' ? 'is-active' : ''}
+          onClick={() => setView('forecast')}
+        >
+          Forecast
+        </button>
+      </div>
+
       {error && <p className="error">{error}</p>}
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={upNextCollisionDetection}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        onDragCancel={handleDragCancel}
-      >
-        <UpNext
-          tasks={upNextTasks}
-          projectsById={projectsById}
-          sectionsById={sectionsById}
-          completingIds={completingIds}
-          onComplete={handleComplete}
-          onRemove={handleRemoveFromUpNext}
-          taskIdsWithComments={taskIdsWithComments}
-          taskIdsWithSubtasks={taskIdsWithSubtasks}
+      {view === 'forecast' && forecast && (
+        <ForecastView
+          forecast={forecast}
+          calendarState={calendarFeed}
+          settings={forecastSettings}
+          onOpenSettings={() => setForecastSettingsOpen(true)}
           openInDesktopApp={openInDesktopApp}
-          defaultDurationMinutes={defaultDurationMinutes}
-          leadById={leadById}
-          expanded={sectionsOpen.upNext}
-          onToggle={() => toggleSection('upNext')}
         />
+      )}
 
-        {!focusMode && (
-          <main className="app-main">
-            <div className="search-bar">
-              <input
-                type="text"
-                placeholder="Search tasks…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search tasks"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-            <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
-              <SectionToggle
-                title="Tasks"
-                count={ranked.length}
-                expanded={rankedExpanded}
-                onToggle={() => toggleSection('ranked')}
-              />
-              {rankedExpanded && (
-                <TaskTable
-                  ranked={ranked}
-                  projectsById={projectsById}
-                  sectionsById={sectionsById}
-                  completingIds={completingIds}
-                  onComplete={handleComplete}
-                  taskIdsWithComments={taskIdsWithComments}
-                  taskIdsWithSubtasks={taskIdsWithSubtasks}
-                  emptyMessage={
-                    searchQuery
-                      ? onHold.length > 0 || notYet.length > 0
-                        ? `No available tasks match "${searchQuery}" — see ${
-                            onHold.length > 0 && notYet.length > 0
-                              ? 'On hold and Not yet'
-                              : onHold.length > 0
-                                ? 'On hold'
-                                : 'Not yet'
-                          } below.`
-                        : `No tasks match "${searchQuery}".`
-                      : undefined
-                  }
-                  openInDesktopApp={openInDesktopApp}
-                  leadById={leadById}
+      {view === 'tasks' && (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={upNextCollisionDetection}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+        >
+          <UpNext
+            tasks={upNextTasks}
+            projectsById={projectsById}
+            sectionsById={sectionsById}
+            completingIds={completingIds}
+            onComplete={handleComplete}
+            onRemove={handleRemoveFromUpNext}
+            taskIdsWithComments={taskIdsWithComments}
+            taskIdsWithSubtasks={taskIdsWithSubtasks}
+            openInDesktopApp={openInDesktopApp}
+            defaultDurationMinutes={defaultDurationMinutes}
+            leadById={leadById}
+            expanded={sectionsOpen.upNext}
+            onToggle={() => toggleSection('upNext')}
+          />
+
+          {!focusMode && (
+            <main className="app-main">
+              <div className="search-bar">
+                <input
+                  type="text"
+                  placeholder="Search tasks…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search tasks"
                 />
-              )}
-            </DropSection>
-
-            {onHold.length > 0 && (
-              <section className="on-hold">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
                 <SectionToggle
-                  title="On hold"
-                  count={onHold.length}
-                  expanded={onHoldExpanded}
-                  onToggle={() => toggleSection('onHold')}
+                  title="Tasks"
+                  count={ranked.length}
+                  expanded={rankedExpanded}
+                  onToggle={() => toggleSection('ranked')}
                 />
-                {onHoldExpanded && (
+                {rankedExpanded && (
                   <TaskTable
-                    ranked={onHold}
+                    ranked={ranked}
                     projectsById={projectsById}
                     sectionsById={sectionsById}
                     completingIds={completingIds}
                     onComplete={handleComplete}
                     taskIdsWithComments={taskIdsWithComments}
                     taskIdsWithSubtasks={taskIdsWithSubtasks}
-                    emptyMessage={null}
+                    emptyMessage={
+                      searchQuery
+                        ? onHold.length > 0 || notYet.length > 0
+                          ? `No available tasks match "${searchQuery}" — see ${
+                              onHold.length > 0 && notYet.length > 0
+                                ? 'On hold and Not yet'
+                                : onHold.length > 0
+                                  ? 'On hold'
+                                  : 'Not yet'
+                            } below.`
+                          : `No tasks match "${searchQuery}".`
+                        : undefined
+                    }
                     openInDesktopApp={openInDesktopApp}
                     leadById={leadById}
                   />
                 )}
-              </section>
-            )}
+              </DropSection>
 
-            {notYet.length > 0 && (
-              <section className="not-yet">
-                <SectionToggle
-                  title="Not yet"
-                  count={notYet.length}
-                  expanded={notYetExpanded}
-                  onToggle={() => toggleSection('notYet')}
-                />
-                {notYetExpanded && (
-                  <TaskTable
-                    ranked={notYet}
-                    projectsById={projectsById}
-                    sectionsById={sectionsById}
-                    completingIds={completingIds}
-                    onComplete={handleComplete}
-                    taskIdsWithComments={taskIdsWithComments}
-                    taskIdsWithSubtasks={taskIdsWithSubtasks}
-                    emptyMessage={null}
-                    openInDesktopApp={openInDesktopApp}
-                    leadById={leadById}
-                    showOpens
+              {onHold.length > 0 && (
+                <section className="on-hold">
+                  <SectionToggle
+                    title="On hold"
+                    count={onHold.length}
+                    expanded={onHoldExpanded}
+                    onToggle={() => toggleSection('onHold')}
                   />
-                )}
-              </section>
-            )}
-          </main>
-        )}
+                  {onHoldExpanded && (
+                    <TaskTable
+                      ranked={onHold}
+                      projectsById={projectsById}
+                      sectionsById={sectionsById}
+                      completingIds={completingIds}
+                      onComplete={handleComplete}
+                      taskIdsWithComments={taskIdsWithComments}
+                      taskIdsWithSubtasks={taskIdsWithSubtasks}
+                      emptyMessage={null}
+                      openInDesktopApp={openInDesktopApp}
+                      leadById={leadById}
+                    />
+                  )}
+                </section>
+              )}
 
-        <DragOverlay>
-          {activeDragTask ? <div className="drag-overlay-card">{activeDragTask.content}</div> : null}
-        </DragOverlay>
-      </DndContext>
+              {notYet.length > 0 && (
+                <section className="not-yet">
+                  <SectionToggle
+                    title="Not yet"
+                    count={notYet.length}
+                    expanded={notYetExpanded}
+                    onToggle={() => toggleSection('notYet')}
+                  />
+                  {notYetExpanded && (
+                    <TaskTable
+                      ranked={notYet}
+                      projectsById={projectsById}
+                      sectionsById={sectionsById}
+                      completingIds={completingIds}
+                      onComplete={handleComplete}
+                      taskIdsWithComments={taskIdsWithComments}
+                      taskIdsWithSubtasks={taskIdsWithSubtasks}
+                      emptyMessage={null}
+                      openInDesktopApp={openInDesktopApp}
+                      leadById={leadById}
+                      showOpens
+                    />
+                  )}
+                </section>
+              )}
+            </main>
+          )}
+
+          <DragOverlay>
+            {activeDragTask ? <div className="drag-overlay-card">{activeDragTask.content}</div> : null}
+          </DragOverlay>
+        </DndContext>
+      )}
+
+      <ForecastSettings
+        open={forecastSettingsOpen}
+        onClose={() => setForecastSettingsOpen(false)}
+        settings={forecastSettings}
+        onChange={(next) => setForecastSettings(normalizeForecastSettings(next))}
+        projects={projects}
+      />
 
       <SettingsPanel
         open={settingsOpen}
