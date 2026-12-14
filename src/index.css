@@ -787,10 +787,12 @@ select {
   --fc-blue: #246fe0;
   --fc-yellow: #e08a00;
   --fc-red: #d1453b;
-  --fc-meeting: #8a8f98;
-  --fc-reserved: #c9b48a;
+  /* Busy time is three grays, most prominent first: meetings, reserved,
+     short gaps. Distinguished by lightness alone, never hue. */
+  --fc-meeting: #6b7079;
+  --fc-reserved: #9aa0a8;
   --fc-free: #e7edf5;
-  --fc-gap: #c4c7cc;
+  --fc-gap: #c4c8ce;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -798,10 +800,10 @@ select {
     --fc-blue: #5b95f0;
     --fc-yellow: #f0a54a;
     --fc-red: #ec6a60;
-    --fc-meeting: #6e737b;
-    --fc-reserved: #8c7a55;
+    --fc-meeting: #9aa0a8;
+    --fc-reserved: #6b7079;
     --fc-free: #26303c;
-    --fc-gap: #4a4d52;
+    --fc-gap: #43474e;
   }
 }
 
@@ -1106,7 +1108,7 @@ select {
 }
 
 .fc-seg-gaps {
-  background: repeating-linear-gradient(90deg, var(--fc-gap) 0 2px, transparent 2px 4px);
+  background: var(--fc-gap);
 }
 
 .fc-seg-reserved {
