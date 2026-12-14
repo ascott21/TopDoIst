@@ -66,7 +66,8 @@ const SECTION_OPEN_KEYS = {
   notYet: 'topdoist:notYetOpen',
 }
 const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, onHold: false, notYet: false }
-const FOCUS_MODE_KEY = 'topdoist:focusMode'
+// Focus mode was removed (the section toggles cover it); its old setting is cleared on load.
+const LEGACY_FOCUS_MODE_KEY = 'topdoist:focusMode'
 const OPEN_IN_DESKTOP_APP_KEY = 'topdoist:openInDesktopApp'
 const HIDE_SUBTASKS_KEY = 'topdoist:hideSubtasks'
 const WEIGHTS_KEY = 'topdoist:weights'
@@ -238,17 +239,10 @@ function loadDefaultDurationMinutes() {
 
 function loadView() {
   try {
+    localStorage.removeItem(LEGACY_FOCUS_MODE_KEY)
     return localStorage.getItem(VIEW_KEY) === 'forecast' ? 'forecast' : 'tasks'
   } catch {
     return 'tasks'
-  }
-}
-
-function loadFocusMode() {
-  try {
-    return localStorage.getItem(FOCUS_MODE_KEY) === 'true'
-  } catch {
-    return false
   }
 }
 
@@ -305,7 +299,6 @@ export default function App() {
   const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(loadDefaultDurationMinutes)
   const [selectedProjectIds, setSelectedProjectIds] = useState(loadSelectedProjectIds)
   const [assignmentMode, setAssignmentMode] = useState(loadAssignmentMode)
-  const [focusMode, setFocusMode] = useState(loadFocusMode)
   const [openInDesktopApp, setOpenInDesktopApp] = useState(loadOpenInDesktopApp)
   const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
   const [searchQuery, setSearchQuery] = useState('')
@@ -426,13 +419,6 @@ export default function App() {
       // ignore storage failures
     }
   }, [defaultDurationMinutes])
-  useEffect(() => {
-    try {
-      localStorage.setItem(FOCUS_MODE_KEY, String(focusMode))
-    } catch {
-      // ignore storage failures
-    }
-  }, [focusMode])
   useEffect(() => {
     try {
       localStorage.setItem(OPEN_IN_DESKTOP_APP_KEY, String(openInDesktopApp))
@@ -949,18 +935,6 @@ export default function App() {
           >
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          {view === 'tasks' && (
-            <button
-              type="button"
-              className={`icon-button ${focusMode ? 'is-active' : ''}`}
-              onClick={() => setFocusMode((f) => !f)}
-              aria-pressed={focusMode}
-              aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode (show only Up Next)'}
-              title={focusMode ? 'Exit focus mode' : 'Focus mode: show only Up Next'}
-            >
-              🎯
-            </button>
-          )}
           <button
             type="button"
             className="icon-button"
@@ -1032,114 +1006,112 @@ export default function App() {
             onToggle={() => toggleSection('upNext')}
           />
 
-          {!focusMode && (
-            <main className="app-main">
-              <div className="search-bar">
-                <input
-                  type="text"
-                  placeholder="Search tasks…"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Search tasks"
+          <main className="app-main">
+            <div className="search-bar">
+              <input
+                type="text"
+                placeholder="Search tasks…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search tasks"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
+              <SectionToggle
+                title="Tasks"
+                count={ranked.length}
+                expanded={rankedExpanded}
+                onToggle={() => toggleSection('ranked')}
+              />
+              {rankedExpanded && (
+                <TaskTable
+                  ranked={ranked}
+                  projectsById={projectsById}
+                  sectionsById={sectionsById}
+                  completingIds={completingIds}
+                  onComplete={handleComplete}
+                  taskIdsWithComments={taskIdsWithComments}
+                  taskIdsWithSubtasks={taskIdsWithSubtasks}
+                  emptyMessage={
+                    searchQuery
+                      ? onHold.length > 0 || notYet.length > 0
+                        ? `No available tasks match "${searchQuery}" — see ${
+                            onHold.length > 0 && notYet.length > 0
+                              ? 'On hold and Not yet'
+                              : onHold.length > 0
+                                ? 'On hold'
+                                : 'Not yet'
+                          } below.`
+                        : `No tasks match "${searchQuery}".`
+                      : undefined
+                  }
+                  openInDesktopApp={openInDesktopApp}
+                  leadById={leadById}
                 />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-              <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
+              )}
+            </DropSection>
+
+            {onHold.length > 0 && (
+              <section className="on-hold">
                 <SectionToggle
-                  title="Tasks"
-                  count={ranked.length}
-                  expanded={rankedExpanded}
-                  onToggle={() => toggleSection('ranked')}
+                  title="On hold"
+                  count={onHold.length}
+                  expanded={onHoldExpanded}
+                  onToggle={() => toggleSection('onHold')}
                 />
-                {rankedExpanded && (
+                {onHoldExpanded && (
                   <TaskTable
-                    ranked={ranked}
+                    ranked={onHold}
                     projectsById={projectsById}
                     sectionsById={sectionsById}
                     completingIds={completingIds}
                     onComplete={handleComplete}
                     taskIdsWithComments={taskIdsWithComments}
                     taskIdsWithSubtasks={taskIdsWithSubtasks}
-                    emptyMessage={
-                      searchQuery
-                        ? onHold.length > 0 || notYet.length > 0
-                          ? `No available tasks match "${searchQuery}" — see ${
-                              onHold.length > 0 && notYet.length > 0
-                                ? 'On hold and Not yet'
-                                : onHold.length > 0
-                                  ? 'On hold'
-                                  : 'Not yet'
-                            } below.`
-                          : `No tasks match "${searchQuery}".`
-                        : undefined
-                    }
+                    emptyMessage={null}
                     openInDesktopApp={openInDesktopApp}
                     leadById={leadById}
                   />
                 )}
-              </DropSection>
+              </section>
+            )}
 
-              {onHold.length > 0 && (
-                <section className="on-hold">
-                  <SectionToggle
-                    title="On hold"
-                    count={onHold.length}
-                    expanded={onHoldExpanded}
-                    onToggle={() => toggleSection('onHold')}
+            {notYet.length > 0 && (
+              <section className="not-yet">
+                <SectionToggle
+                  title="Not yet"
+                  count={notYet.length}
+                  expanded={notYetExpanded}
+                  onToggle={() => toggleSection('notYet')}
+                />
+                {notYetExpanded && (
+                  <TaskTable
+                    ranked={notYet}
+                    projectsById={projectsById}
+                    sectionsById={sectionsById}
+                    completingIds={completingIds}
+                    onComplete={handleComplete}
+                    taskIdsWithComments={taskIdsWithComments}
+                    taskIdsWithSubtasks={taskIdsWithSubtasks}
+                    emptyMessage={null}
+                    openInDesktopApp={openInDesktopApp}
+                    leadById={leadById}
+                    showOpens
                   />
-                  {onHoldExpanded && (
-                    <TaskTable
-                      ranked={onHold}
-                      projectsById={projectsById}
-                      sectionsById={sectionsById}
-                      completingIds={completingIds}
-                      onComplete={handleComplete}
-                      taskIdsWithComments={taskIdsWithComments}
-                      taskIdsWithSubtasks={taskIdsWithSubtasks}
-                      emptyMessage={null}
-                      openInDesktopApp={openInDesktopApp}
-                      leadById={leadById}
-                    />
-                  )}
-                </section>
-              )}
-
-              {notYet.length > 0 && (
-                <section className="not-yet">
-                  <SectionToggle
-                    title="Not yet"
-                    count={notYet.length}
-                    expanded={notYetExpanded}
-                    onToggle={() => toggleSection('notYet')}
-                  />
-                  {notYetExpanded && (
-                    <TaskTable
-                      ranked={notYet}
-                      projectsById={projectsById}
-                      sectionsById={sectionsById}
-                      completingIds={completingIds}
-                      onComplete={handleComplete}
-                      taskIdsWithComments={taskIdsWithComments}
-                      taskIdsWithSubtasks={taskIdsWithSubtasks}
-                      emptyMessage={null}
-                      openInDesktopApp={openInDesktopApp}
-                      leadById={leadById}
-                      showOpens
-                    />
-                  )}
-                </section>
-              )}
-            </main>
-          )}
+                )}
+              </section>
+            )}
+          </main>
 
           <DragOverlay>
             {activeDragTask ? <div className="drag-overlay-card">{activeDragTask.content}</div> : null}
