@@ -320,15 +320,141 @@ no need for exact wording). It searches the ranked list, On hold, and Not yet
 manually curated, so there's nothing there worth searching.
 Clearing the box (or the × next to it) brings everything back.
 
-## Focus mode
+## Forecast
 
-The 🎯 button in the header hides the ranked table entirely and shows just
-Up Next — for when you want to work through what you've already queued up
-without the rest of the list competing for attention. Click it again (now
-labeled to exit) to bring the ranked table back, which is also how you add
-more tasks to Up Next, since dragging one in requires seeing it in the
-table first. The setting persists across reloads, same as your other
-preferences.
+The **Forecast** tab (switch between Tasks and Forecast under the header)
+shows how booked each work day is for the next few weeks, combining your
+calendar with your Todoist tasks, so you can see a crunch coming. Like the
+rest of the app it only reads: it never moves or reschedules anything.
+
+### How a day's task time is worked out
+
+```
+work hours (per weekday; today starts from now)
+− meetings          busy calendar events, overlaps merged
+− short gaps        free stretches shorter than the minimum gap (default 30 min)
+− reserved time     lunch etc., taken wherever it fits
+= task time
+```
+
+Which events count:
+
+| Event | Takes time? |
+|---|---|
+| Accepted, or you're the organizer | yes |
+| Tentative, or not answered yet | yes |
+| Declined | no |
+| Shown as "Free" (TRANSP:TRANSPARENT) — most all-day events | no |
+| Title contains the task-time keyword (default `[task]`) | no — that's time you've blocked *for* tasks, which the tasks already count |
+| All-day and "Busy" (e.g. out of office) | the whole day |
+
+Declined/tentative is read from your attendee response, matched by your
+address (set it in Forecast settings; Google primary calendars name
+themselves after your address, so it's often found automatically).
+
+### How tasks claim time
+
+Tasks in the forecast's projects (by default a project named **Work** and
+everything nested under it) each need their Todoist **duration**, or the
+forecast's default (30 min) when they have none, times the **estimate
+factor** (default 1). Each task can only be worked between its start and
+its due date:
+
+- **Start**: its lead-time label (`Lead3` etc., same labels and settings as
+  the Tasks view). With no lead label, a one-off task can start today; a
+  repeat of a recurring task can start the day after the previous one is due.
+- **Due**: its due date. When it's due at a time, it can only use the task
+  time *before* that time on its due day (a 3h task due Tuesday at 10am
+  gets only the free time before 10 on Tuesday; the rest has to happen
+  earlier). If there's none — an 8am agenda, or a morning of meetings — it
+  has to be done the day before. A lead time in hours (e.g. `AtTime`)
+  likewise only gets the time *after* it opens on its first day. Reserved
+  time (lunch) has no clock time, so it's taken proportionally out of each
+  part of the day.
+- **Recurring tasks** are projected forward by reading their repeat pattern
+  ("every other monday at 12pm", "every 2nd thursday", "every 25th", "every
+  dec 31", …). Patterns that can't be read are listed at the bottom of the
+  forecast, and only their next occurrence counts.
+- **Overdue** tasks go first, as soon as possible: today's free time, then
+  tomorrow's, until they're done.
+- **Dependencies** (`Blocked by:` links in the description, as written by the
+  dependency automation): a blocked task starts no earlier than its
+  blocker's planned finish. A chain is balanced as a whole — the chain's
+  combined window is split between its tasks in proportion to their hours.
+  A blocker outside the forecast's projects (or on hold) holds the blocked
+  task until the blocker's due date. A recurring blocker only blocks when
+  it's due on or before the blocked task (same rule as the automation).
+- **Subtasks** count on their own; a parent with open subtasks only adds
+  whatever its own duration has beyond theirs.
+- **On hold** (hold labels, e.g. `waiting`): left out by default. Turn on
+  *Count on-hold tasks* in Forecast settings to include them back-loaded:
+  each is assumed to free up for its last few work days before it's due
+  (default 2), and only uses those.
+- **Not counted**: tasks with no due date (and on-hold tasks, unless
+  counted) — both are listed at the bottom of the forecast.
+
+Then the work is **leveled**: every task's hours are spread across the days
+in its window so that days end up as evenly booked (as a % of their task
+time) as the deadlines allow. Under the hood it repeatedly re-spreads one
+task at a time against everyone else's load, which settles on the most
+balanced plan overall (it minimizes Σ load² ÷ task time, so peaks get pushed
+down wherever any task has room to move).
+
+### What it shows
+
+- **Each day**: a bar of the work day (meetings, short gaps, reserved,
+  task load, free) and three numbers that add up to the work day:
+  **Busy** (meetings + reserved time + gaps too short to use), **Tasks**
+  (planned task work) and **Free** (task time left over — negative when
+  the day is overbooked). Free turns yellow under 2 hours and red under 0
+  (both adjustable). Week headers show the same three totals. Click a day
+  to see which tasks are claiming its time and which events count (ignored
+  events are struck through with the reason).
+- **Crunches**: date ranges where the work that has to start *and* finish
+  inside the range is more than the task time in it — or a single task
+  that can't fit its own window (usually a mid-day due time). No amount of
+  shuffling fixes these, so they're listed with how many hours short they
+  are and the biggest tasks involved.
+- **Start by**: for tasks of at least 2 hours (adjustable), the last day
+  each can start and still be done on time, from an as-late-as-possible
+  schedule (latest deadlines first, filled backward) that accounts for
+  everything else due around it.
+
+Crunches, Start by and each week are collapsible, like the Tasks view's
+sections (everything starts open; remembered in this browser). A
+collapsed week keeps its Busy / Tasks / Free totals in view, plus a count
+of red and yellow days.
+
+### Calendar connection
+
+The calendar comes in through its **secret iCal address** (Google
+Calendar: Settings → your calendar → Integrate calendar → *Secret address
+in iCal format*; Outlook and iCloud addresses work too). Browsers can't
+read those feeds directly (no CORS), so a small Vercel function,
+`api/ical.js`, fetches it on the page's behalf — the one piece of
+TopDoist that runs on a server. It only fetches from Google, Outlook and
+iCloud calendar hosts over HTTPS (so it can't be used as an open proxy),
+takes the address in a POST body rather than the URL (so it stays out of
+request logs), and never caches. `npm run dev` serves the same endpoint
+through a small Vite plugin. The address itself is stored only in this
+browser, like the Todoist token. The feed is refreshed every 10 minutes
+while the Forecast is open, and with the Refresh button.
+
+The iCal reader (`src/lib/forecast/ical.js`) handles time zones (including
+Outlook's Windows zone names), all-day events, repeating events
+(daily/weekly/monthly/yearly with intervals, counts, end dates, "2nd
+Tuesday", "last weekday of the month"), skipped occurrences, and single
+occurrences that were moved or cancelled.
+
+### Forecast settings
+
+The gear opens Forecast settings while the Forecast is showing: calendar
+address and your email, task-time keyword, work hours per weekday, the
+minimum usable gap, reserved time, default duration, estimate factor,
+"start by" threshold, whether on-hold tasks count (and for how many work
+days), how many weeks to look ahead (default 4), the
+yellow/red free-time thresholds, and which projects count. Lead-time labels, hold
+labels and the shared-project rule are shared with the Tasks view.
 
 ## Setup
 
@@ -344,9 +470,11 @@ never passes through any server of ours.
 
 ## Deploying
 
-This is a static Vite app — deploy the `dist/` output anywhere static
-(Vercel config is included). Since the Todoist token lives client-side,
-there's no backend or environment variable to configure.
+This is a Vite app deployed on Vercel (config included). Everything is
+static except `api/ical.js`, the small calendar fetcher the Forecast needs
+(Vercel picks it up automatically; elsewhere, the Forecast just won't be
+able to load a calendar). Since the Todoist token lives client-side,
+there's no environment variable to configure.
 
 ## Branding
 
