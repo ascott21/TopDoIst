@@ -56,6 +56,8 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
       isPast: false,
       free: [], // usable free stretches [startMs, endMs]
       usableMinutes: 0,
+      // Today only: the part of the work day that's already gone by.
+      elapsedMinutes: 0,
     }
 
     if (isWorkday) {
@@ -63,6 +65,7 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
       const winEnd = atMinutes(date, endMin).getTime()
       const winStart = Math.max(fullStart, now.getTime())
       const fullMinutes = (winEnd - fullStart) / MS_PER_MIN
+      entry.elapsedMinutes = Math.max(0, (Math.min(winStart, winEnd) - fullStart) / MS_PER_MIN)
 
       if (winEnd <= winStart) {
         entry.isPast = now.getTime() >= winEnd

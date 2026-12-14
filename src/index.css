@@ -1098,6 +1098,14 @@ select {
   background: repeating-linear-gradient(45deg, transparent 0 4px, var(--border) 4px 5px);
 }
 
+/* Today's elapsed time: the same hatch as a day with no work time, over
+   the card's own surface rather than the bar's "free" color. */
+.fc-seg-past {
+  background:
+    repeating-linear-gradient(45deg, transparent 0 4px, var(--border) 4px 5px),
+    var(--surface);
+}
+
 .fc-seg {
   display: block;
   height: 100%;

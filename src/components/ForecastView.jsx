@@ -68,11 +68,14 @@ function TaskLink({ task, openInDesktopApp }) {
 // then task load against what's left. Anything past capacity is shown as
 // an overflow note rather than stretching the bar.
 function DayBar({ day }) {
-  const total = day.workMinutes / 60
+  // Scaled to the whole work day, so today's bar lines up with the others;
+  // the part already gone by is hatched at the start.
+  const total = (day.workMinutes + day.elapsedMinutes) / 60
   if (total <= 0) return <div className="fc-bar fc-bar-empty" aria-hidden="true" />
   const capacity = day.capacityHours
   const placed = Math.min(day.taskHours, capacity)
   const segments = [
+    ['past', day.elapsedMinutes / 60],
     ['meetings', day.meetingMinutes / 60],
     ['gaps', day.gapMinutes / 60],
     ['reserved', day.reservedMinutes / 60],
@@ -106,7 +109,8 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
       <div className="fc-detail-numbers">
         {day.isWorkday ? (
           <>
-            Work day {formatHours(day.workMinutes / 60)} − meetings {formatHours(day.meetingMinutes / 60)}
+            {day.elapsedMinutes > 0.5 ? 'Rest of the work day' : 'Work day'} {formatHours(day.workMinutes / 60)} −
+            meetings {formatHours(day.meetingMinutes / 60)}
             {day.gapMinutes > 0.5 && <> − short gaps {formatHours(day.gapMinutes / 60)}</>}
             {day.reservedMinutes > 0.5 && <> − reserved {formatHours(day.reservedMinutes / 60)}</>} ={' '}
             <strong>{formatHours(day.capacityHours)}</strong> for tasks
@@ -472,6 +476,10 @@ function Legend() {
       <span>
         <i className="fc-seg-free" />
         Free
+      </span>
+      <span>
+        <i className="fc-seg-past" />
+        Already passed (today)
       </span>
     </div>
   )
