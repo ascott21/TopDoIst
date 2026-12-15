@@ -9,7 +9,6 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import { arrayMove } from '@dnd-kit/sortable'
 import {
   clearStoredToken,
   closeTask,
@@ -34,8 +33,20 @@ import {
 } from './lib/leadTime'
 import { DEFAULT_ASSIGNMENT_MODE, passesAssignmentFilter } from './lib/assignment'
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
+import { placeInUpNextOrder } from './lib/upNextOrder'
+import {
+  ALL_PROJECTS,
+  CUSTOM_PROJECTS,
+  groupDisplayName,
+  loadActiveView,
+  loadProjectGroups,
+  resolveVisibleProjectIds,
+  saveActiveView,
+  saveProjectGroups,
+} from './lib/projectGroups'
 import TokenGate from './components/TokenGate'
 import SettingsPanel from './components/SettingsPanel'
+import ProjectSwitcher from './components/ProjectSwitcher'
 import TaskTable from './components/TaskTable'
 import UpNext, { UP_NEXT_DROPPABLE_ID } from './components/UpNext'
 import SectionToggle from './components/SectionToggle'
@@ -167,10 +178,11 @@ function loadAssignmentMode() {
   }
 }
 
-// `null` means "no filter" (every project selected) — the default, and what
-// a fresh install starts with. Once the user unchecks anything, this holds
-// the explicit list of project ids still selected.
-function loadSelectedProjectIds() {
+// The projects ticked by hand in Settings, shown while the "Custom" view is
+// active. `null` means there's no such selection — the default. Once the
+// user unchecks anything, this holds the explicit list of project ids still
+// selected.
+function loadCustomProjectIds() {
   try {
     const raw = localStorage.getItem(PROJECT_FILTER_KEY)
     return raw == null ? null : JSON.parse(raw)
@@ -297,7 +309,11 @@ export default function App() {
   // even between Todoist polls.
   const [now, setNow] = useState(() => new Date())
   const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(loadDefaultDurationMinutes)
-  const [selectedProjectIds, setSelectedProjectIds] = useState(loadSelectedProjectIds)
+  const [customProjectIds, setCustomProjectIds] = useState(loadCustomProjectIds)
+  const [projectGroups, setProjectGroups] = useState(loadProjectGroups)
+  // Which projects are showing on this device: everything, a group's id, or
+  // the hand-picked selection.
+  const [savedProjectView, setSavedProjectView] = useState(() => loadActiveView(customProjectIds !== null))
   const [assignmentMode, setAssignmentMode] = useState(loadAssignmentMode)
   const [openInDesktopApp, setOpenInDesktopApp] = useState(loadOpenInDesktopApp)
   const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
@@ -371,12 +387,14 @@ export default function App() {
   }, [assignmentMode])
   useEffect(() => {
     try {
-      if (selectedProjectIds === null) localStorage.removeItem(PROJECT_FILTER_KEY)
-      else localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(selectedProjectIds))
+      if (customProjectIds === null) localStorage.removeItem(PROJECT_FILTER_KEY)
+      else localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(customProjectIds))
     } catch {
       // ignore storage failures
     }
-  }, [selectedProjectIds])
+  }, [customProjectIds])
+  useEffect(() => saveProjectGroups(projectGroups), [projectGroups])
+  useEffect(() => saveActiveView(savedProjectView), [savedProjectView])
   useEffect(() => {
     try {
       localStorage.setItem(LEAD_TIMES_KEY, JSON.stringify(leadTimes))
@@ -536,6 +554,19 @@ export default function App() {
   const sectionsById = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, s])), [sections])
   const tasksById = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t])), [tasks])
 
+  // A saved view can point at something that's since gone (a deleted group);
+  // that shows everything.
+  const activeGroup = projectGroups.find((g) => g.id === savedProjectView) ?? null
+  const projectView =
+    activeGroup || (savedProjectView === CUSTOM_PROJECTS && customProjectIds !== null) ? savedProjectView : ALL_PROJECTS
+
+  // The projects to show, or null for no filter. Groups are worked out from
+  // the current project tree, so a new sub-project joins on the next refresh.
+  const selectedProjectIds = useMemo(
+    () => resolveVisibleProjectIds(projectView, { groups: projectGroups, customIds: customProjectIds, projects }),
+    [projectView, projectGroups, customProjectIds, projects],
+  )
+
   // Parents of at least one open subtask. Built from the active-task fetch,
   // so it's current on every poll, and it ignores completed subtasks (those
   // aren't fetched) — a parent whose subtasks are all done loses the icon.
@@ -674,12 +705,12 @@ export default function App() {
 
   // Purely local — where a task sits within Up Next isn't something
   // Todoist's API can store, so reordering never touches the network.
+  // `targetIndex` is a position among the tasks on screen; any hidden by the
+  // project group or filter keep their place.
   function reorderUpNextLocally(taskId, targetIndex) {
-    setUpNextOrder((prev) => {
-      const withoutTask = prev.filter((id) => id !== taskId)
-      const insertAt = Math.min(targetIndex, withoutTask.length)
-      return [...withoutTask.slice(0, insertAt), taskId, ...withoutTask.slice(insertAt)]
-    })
+    const visibleIds = upNextTasks.map((t) => t.id)
+    const upNextIds = tasks.filter(hasUpNextLabel).map((t) => t.id)
+    setUpNextOrder((prev) => placeInUpNextOrder(prev, { visibleIds, taskId, index: targetIndex, upNextIds }))
   }
 
   // Pulling a task from the ranked list into Up Next is a real write: it
@@ -791,17 +822,9 @@ export default function App() {
     if (!isDroppingOnUpNext) return // only dropping into/within Up Next does anything
 
     if (isInUpNext(activeId)) {
-      // Reordering within Up Next — purely local, no API call. A task
-      // showing here via its label alone (not yet in our saved order) may
-      // not have an explicit position yet, so fold in the full currently
-      // displayed sequence before swapping, rather than assuming both ids
-      // are already in upNextOrder.
+      // Reordering within Up Next — purely local, no API call.
       if (overId !== activeId && isInUpNext(overId)) {
-        setUpNextOrder((prev) => {
-          const known = new Set(prev)
-          const full = [...prev.filter((id) => isInUpNext(id)), ...displayedIds.filter((id) => !known.has(id))]
-          return arrayMove(full, full.indexOf(activeId), full.indexOf(overId))
-        })
+        reorderUpNextLocally(activeId, displayedIds.indexOf(overId))
       }
     } else {
       // Pulled in from the ranked list — this is a real label add.
@@ -856,16 +879,22 @@ export default function App() {
 
   // Rebuilt from the current projects on every toggle, so ids of deleted
   // projects drop out. Selecting every project goes back to `null` (no
-  // filter), so projects created later show up too.
+  // filter), so projects created later show up too. Starting from a group
+  // makes a one-off copy of it ("Custom"); the group itself doesn't change.
   function handleToggleProject(projectId) {
     const selected = new Set(projects.filter((p) => isProjectSelected(p.id)).map((p) => p.id))
     if (selected.has(projectId)) selected.delete(projectId)
     else selected.add(projectId)
-    setSelectedProjectIds(selected.size === projects.length ? null : Array.from(selected))
+    applyCustomProjects(selected.size === projects.length ? null : Array.from(selected))
   }
 
   function handleToggleAllProjects() {
-    setSelectedProjectIds(allProjectsSelected ? [] : null)
+    applyCustomProjects(allProjectsSelected ? [] : null)
+  }
+
+  function applyCustomProjects(ids) {
+    setCustomProjectIds(ids)
+    setSavedProjectView(ids === null ? ALL_PROJECTS : CUSTOM_PROJECTS)
   }
 
   function handleSetLeadTime(label, value) {
@@ -907,7 +936,7 @@ export default function App() {
     setTaskIdsWithComments(new Set())
     setCurrentUserId(null)
     // upNextOrder is left as-is, same as the other local preferences
-    // (weights, assignment mode, project filter, lead times) — it's
+    // (weights, assignment mode, project filter and groups, lead times) — it's
     // just an ordering hint keyed by task id, harmless to keep around.
   }
 
@@ -983,6 +1012,15 @@ export default function App() {
       )}
 
       {view === 'tasks' && (
+        <ProjectSwitcher
+          groups={projectGroups}
+          activeView={projectView}
+          hasCustomSelection={customProjectIds !== null}
+          onSelect={setSavedProjectView}
+        />
+      )}
+
+      {view === 'tasks' && (
         <DndContext
           sensors={sensors}
           collisionDetection={upNextCollisionDetection}
@@ -1053,7 +1091,9 @@ export default function App() {
                                 : 'Not yet'
                           } below.`
                         : `No tasks match "${searchQuery}".`
-                      : undefined
+                      : activeGroup
+                        ? `No tasks left in ${groupDisplayName(activeGroup)} — everything's either done or in Up Next.`
+                        : undefined
                   }
                   openInDesktopApp={openInDesktopApp}
                   leadById={leadById}
@@ -1136,6 +1176,9 @@ export default function App() {
         defaultDurationMinutes={defaultDurationMinutes}
         onDefaultDurationChange={setDefaultDurationMinutes}
         projects={projects}
+        projectGroups={projectGroups}
+        onProjectGroupsChange={setProjectGroups}
+        activeGroupName={activeGroup ? groupDisplayName(activeGroup) : null}
         isProjectSelected={isProjectSelected}
         allProjectsSelected={allProjectsSelected}
         onToggleProject={handleToggleProject}

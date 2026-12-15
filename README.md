@@ -165,6 +165,10 @@ complete where the app writes back. That means which tasks are in Up Next
 is the same everywhere you sign in, not just this browser: label a task
 from your phone's Todoist app directly and it'll show up here too.
 
+Positions are relative to the tasks you can see. While a
+[project group](#project-groups) or filter is hiding part of Up Next, dragging
+only rearranges the visible tasks; the hidden ones keep their order.
+
 Each item also shows its due date, same formatting as the ranked table
 (including overdue styling) — a task with no due date just shows nothing
 there. Besides matching the ranked table, this is what makes it obvious
@@ -205,6 +209,27 @@ default duration when one is set ("· 2 at default 30m"), or left out and
 counted as "unestimated" when it isn't. The total doesn't show until at
 least one task in Up Next has a duration (its own or the default).
 
+## Project groups
+
+A project group is a saved set of projects, like "Work" or "Home". Once you've
+made one (Settings → Project groups), a row of buttons appears above Up Next:
+**All**, then each group. One tap switches the Tasks view, Up Next included.
+
+- Add a project **with its subprojects** (the default) or turn
+  "+ subprojects" off to take just that project. Subprojects are looked up
+  fresh each time, so one you create later joins the group on its own.
+- A project can be in as many groups as you like.
+- A task whose project is in no group only shows under All. Inbox is the
+  usual one to remember.
+- **Custom** is the selection ticked by hand under Settings → Project, and
+  only appears when you have one. Changing a box there while a group is
+  showing makes a one-off copy as Custom; the group doesn't change.
+- Which group is showing is remembered per device, so one computer can stay
+  on Work while your phone stays on Home. That part is meant to stay per
+  device. The groups themselves are also saved only in this browser for now,
+  like the other settings, so make them on each device.
+- The Forecast isn't affected: it has its own project setting.
+
 ## Live updates
 
 The app quietly re-fetches from Todoist every 15 seconds, so a task added
@@ -240,6 +265,8 @@ keep it in the header so it works even while collapsed. The sections:
   other people: include everyone's, include only unassigned tasks plus
   your own, or only tasks assigned to you. This has no effect on tasks in
   your own (non-shared) projects — those always show.
+- **Project groups** — create, edit and delete the sets of projects you can
+  switch between above your tasks. See [Project groups](#project-groups).
 - **Project** — a checklist to show only the projects you check; there's
   an "All projects" master checkbox too. This applies to Up Next as well
   as the ranked table — a task in an unchecked project stays hidden even
@@ -467,6 +494,9 @@ On first load, paste in a Todoist API token (Todoist → Settings →
 Integrations → Developer). The token is stored only in your browser's
 `localStorage` and used to call Todoist's unified API v1 directly — it
 never passes through any server of ours.
+
+`npm test` runs the automated tests (Node's built-in test runner, nothing
+extra to install). They cover project groups and the Up Next order.
 
 ## Deploying
 

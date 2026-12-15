@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import WeightControls from './WeightControls'
 import ProjectFilter from './ProjectFilter'
+import ProjectGroupSettings from './ProjectGroupSettings'
 import LeadTimeSettings from './LeadTimeSettings'
 import HoldLabelSettings from './HoldLabelSettings'
 import SectionToggle from './SectionToggle'
@@ -46,6 +47,9 @@ export default function SettingsPanel({
   defaultDurationMinutes,
   onDefaultDurationChange,
   projects,
+  projectGroups,
+  onProjectGroupsChange,
+  activeGroupName,
   isProjectSelected,
   allProjectsSelected,
   onToggleProject,
@@ -131,7 +135,17 @@ export default function SettingsPanel({
           ))}
         </SettingsSection>
 
+        <SettingsSection id="projectGroups" title="Project groups" {...sectionProps}>
+          <ProjectGroupSettings groups={projectGroups} projects={projects} onChange={onProjectGroupsChange} />
+        </SettingsSection>
+
         <SettingsSection id="project" title="Project" {...sectionProps}>
+          {activeGroupName && (
+            <span className="weight-hint">
+              Showing the {activeGroupName} group. Changing a box here switches to a one-off “Custom” selection; the
+              group stays as it is.
+            </span>
+          )}
           <ProjectFilter
             projects={projects}
             isSelected={isProjectSelected}
