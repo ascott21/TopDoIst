@@ -241,6 +241,27 @@ select {
   padding-bottom: 0.25rem;
 }
 
+.project-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.project-filter-row.checkbox-option-nested .checkbox-option {
+  margin: 0;
+}
+
+.project-filter-subprojects {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding-right: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .checkbox-option-all {
   font-weight: 600;
   padding-bottom: 0.5rem;
@@ -852,35 +873,6 @@ select {
 
 .project-group .project-filter-list {
   margin-top: 0.5rem;
-}
-
-.project-group-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.project-group-row .checkbox-option {
-  margin: 0.25rem 0;
-}
-
-.project-group-row.checkbox-option-nested .checkbox-option {
-  margin: 0;
-}
-
-.project-group-row .is-inherited {
-  color: var(--text-muted);
-}
-
-.project-group-subprojects {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding-right: 0.25rem;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 /* Workload forecast */

@@ -212,23 +212,31 @@ least one task in Up Next has a duration (its own or the default).
 ## Project groups
 
 A project group is a saved set of projects, like "Work" or "Home". Once you've
-made one (Settings → Project groups), a row of buttons appears above Up Next:
-**All**, then each group. One tap switches the Tasks view, Up Next included.
+made one (Settings → Project groups), a row of buttons appears above Up Next,
+one per group. One tap switches the Tasks view, Up Next included.
 
-- Add a project **with its subprojects** (the default) or turn
-  "+ subprojects" off to take just that project. Subprojects are looked up
-  fresh each time, so one you create later joins the group on its own.
-- A project can be in as many groups as you like.
-- A task whose project is in no group only shows under All. Inbox is the
-  usual one to remember.
-- **Custom** is the selection ticked by hand under Settings → Project, and
-  only appears when you have one. Changing a box there while a group is
-  showing makes a one-off copy as Custom; the group doesn't change.
+- A project can be in as many groups as you like. For a button that shows
+  everything, make a group and tick "All projects"; projects you create later
+  are included too.
+- A task whose project isn't in the showing group is out of sight. Inbox is
+  the usual one to remember.
+- Until you pick a group, everything shows and no button is highlighted.
+- Changing the checklist under Settings → Project while a group is showing
+  makes a one-off copy and leaves the group alone. A **Custom** button says
+  that's what you're looking at; pick a group and it's gone.
 - Which group is showing is remembered per device, so one computer can stay
   on Work while your phone stays on Home. That part is meant to stay per
   device. The groups themselves are also saved only in this browser for now,
   like the other settings, so make them on each device.
 - The Forecast isn't affected: it has its own project setting.
+
+### Picking projects
+
+Groups, the Tasks checklist and the Forecast's all use the same picker.
+Ticking a project brings its subprojects along, and a **+ subprojects** box
+next to it takes them all in or out at once. While it's on, subprojects are
+looked up fresh each time, so one you create later is included on its own.
+Unticking a single subproject turns the box off and keeps the others ticked.
 
 ## Live updates
 
@@ -268,7 +276,8 @@ keep it in the header so it works even while collapsed. The sections:
 - **Project groups** — create, edit and delete the sets of projects you can
   switch between above your tasks. See [Project groups](#project-groups).
 - **Project** — a checklist to show only the projects you check; there's
-  an "All projects" master checkbox too. This applies to Up Next as well
+  an "All projects" master checkbox too, and "+ subprojects" boxes (see
+  [Picking projects](#picking-projects)). This applies to Up Next as well
   as the ranked table — a task in an unchecked project stays hidden even
   if it's labeled Up Next.
 - **Subtasks** — "Hide subtasks" keeps every subtask (anything with a
@@ -496,7 +505,7 @@ Integrations → Developer). The token is stored only in your browser's
 never passes through any server of ours.
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
-extra to install). They cover project groups and the Up Next order.
+extra to install). They cover choosing projects, project groups and the Up Next order.
 
 ## Deploying
 

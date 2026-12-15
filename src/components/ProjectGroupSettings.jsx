@@ -1,21 +1,15 @@
 import { useMemo, useState } from 'react'
 import { orderProjectsLikeTodoist } from '../lib/projectTree'
-import {
-  createProjectGroup,
-  describeGroup,
-  groupDisplayName,
-  inheritedProjectIds,
-  setGroupSubprojects,
-  toggleGroupProject,
-} from '../lib/projectGroups'
+import { createProjectGroup, groupDisplayName } from '../lib/projectGroups'
+import { describeSelection } from '../lib/projectSelection'
+import ProjectFilter from './ProjectFilter'
 
 // Create, edit and delete project groups (see src/lib/projectGroups.js).
 // Edits apply as you make them, like every other setting.
 export default function ProjectGroupSettings({ groups, projects, onChange }) {
   const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState(null)
-  const orderedProjects = useMemo(() => orderProjectsLikeTodoist(projects), [projects])
-  const flatProjects = useMemo(() => orderedProjects.map(({ project }) => project), [orderedProjects])
+  const orderedProjects = useMemo(() => orderProjectsLikeTodoist(projects).map(({ project }) => project), [projects])
 
   function handleAdd(e) {
     e.preventDefault()
@@ -68,9 +62,13 @@ export default function ProjectGroupSettings({ groups, projects, onChange }) {
                   </button>
                 </div>
                 {editing ? (
-                  <GroupProjects group={group} orderedProjects={orderedProjects} onChange={updateGroup} />
+                  <ProjectFilter
+                    projects={projects}
+                    selection={group.projects}
+                    onChange={(selection) => updateGroup({ ...group, projects: selection })}
+                  />
                 ) : (
-                  <span className="weight-hint">{describeGroup(group, flatProjects) || 'No projects yet'}</span>
+                  <span className="weight-hint">{describeSelection(group.projects, orderedProjects) || 'No projects yet'}</span>
                 )}
               </li>
             )
@@ -93,52 +91,6 @@ export default function ProjectGroupSettings({ groups, projects, onChange }) {
         Groups show up as buttons above your tasks, so you can switch sets of projects in one tap. A project added
         with its subprojects picks up new ones on its own.
       </p>
-    </div>
-  )
-}
-
-// The project tree for one group. A project covered by one above it shows
-// ticked but locked; turn off "subprojects" on the one above to pick by hand.
-function GroupProjects({ group, orderedProjects, onChange }) {
-  const projects = orderedProjects.map(({ project }) => project)
-  const members = new Map(group.projects.map((m) => [m.id, m]))
-  const inherited = inheritedProjectIds(group, projects)
-  const parentIds = new Set(projects.map((p) => p.parent_id).filter(Boolean))
-
-  return (
-    <div className="project-filter-list">
-      {orderedProjects.map(({ project: p, depth }) => {
-        const isInherited = inherited.has(p.id)
-        const member = members.get(p.id)
-        return (
-          <div
-            key={p.id}
-            className={`project-group-row${depth > 0 ? ' checkbox-option-nested' : ''}`}
-            style={{ '--project-depth': depth }}
-          >
-            <label className={`checkbox-option${isInherited ? ' is-inherited' : ''}`}>
-              <input
-                type="checkbox"
-                checked={isInherited || Boolean(member)}
-                disabled={isInherited}
-                onChange={() => onChange(toggleGroupProject(group, p.id))}
-              />
-              {p.name}
-            </label>
-            {member && !isInherited && parentIds.has(p.id) && (
-              <label className="project-group-subprojects">
-                <input
-                  type="checkbox"
-                  checked={member.subprojects}
-                  onChange={(e) => onChange(setGroupSubprojects(group, p.id, e.target.checked))}
-                  aria-label={`Include subprojects of ${p.name}`}
-                />
-                + subprojects
-              </label>
-            )}
-          </div>
-        )
-      })}
     </div>
   )
 }

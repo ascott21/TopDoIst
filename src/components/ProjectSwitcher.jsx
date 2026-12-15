@@ -1,30 +1,30 @@
-import { ALL_PROJECTS, CUSTOM_PROJECTS, groupDisplayName } from '../lib/projectGroups'
+import { groupDisplayName } from '../lib/projectGroups'
 
 // One-tap switching between project groups, at the top of the Tasks view.
-// Only appears once there's a group to switch to. "Custom" is the selection
-// ticked by hand in Settings, so it's only offered when there is one.
-export default function ProjectSwitcher({ groups, activeView, hasCustomSelection, onSelect }) {
+// Only appears once there's a group to switch to. "Custom" shows while a
+// one-off selection from Settings is in effect, to say that's what you're
+// looking at; picking a group ends it.
+export default function ProjectSwitcher({ groups, activeGroupId, customActive, onSelect }) {
   if (groups.length === 0) return null
-
-  const options = [
-    { id: ALL_PROJECTS, name: 'All' },
-    ...groups.map((g) => ({ id: g.id, name: groupDisplayName(g) })),
-    ...(hasCustomSelection ? [{ id: CUSTOM_PROJECTS, name: 'Custom' }] : []),
-  ]
 
   return (
     <div className="project-switcher" role="group" aria-label="Project group">
-      {options.map((o) => (
+      {groups.map((g) => (
         <button
-          key={o.id}
+          key={g.id}
           type="button"
-          aria-pressed={o.id === activeView}
-          className={o.id === activeView ? 'is-active' : ''}
-          onClick={() => onSelect(o.id)}
+          aria-pressed={g.id === activeGroupId}
+          className={g.id === activeGroupId ? 'is-active' : ''}
+          onClick={() => onSelect(g.id)}
         >
-          {o.name}
+          {groupDisplayName(g)}
         </button>
       ))}
+      {customActive && (
+        <button type="button" aria-pressed="true" className="is-active">
+          Custom
+        </button>
+      )}
     </div>
   )
 }

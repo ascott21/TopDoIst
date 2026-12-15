@@ -50,10 +50,8 @@ export default function SettingsPanel({
   projectGroups,
   onProjectGroupsChange,
   activeGroupName,
-  isProjectSelected,
-  allProjectsSelected,
-  onToggleProject,
-  onToggleAllProjects,
+  projectSelection,
+  onProjectSelectionChange,
   assignmentMode,
   onAssignmentModeChange,
   leadTimes,
@@ -146,13 +144,7 @@ export default function SettingsPanel({
               group stays as it is.
             </span>
           )}
-          <ProjectFilter
-            projects={projects}
-            isSelected={isProjectSelected}
-            allSelected={allProjectsSelected}
-            onToggleProject={onToggleProject}
-            onToggleAll={onToggleAllProjects}
-          />
+          <ProjectFilter projects={projects} selection={projectSelection} onChange={onProjectSelectionChange} />
         </SettingsSection>
 
         <SettingsSection id="subtasks" title="Subtasks" {...sectionProps}>

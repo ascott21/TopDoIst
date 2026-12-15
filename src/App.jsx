@@ -35,15 +35,15 @@ import { DEFAULT_ASSIGNMENT_MODE, passesAssignmentFilter } from './lib/assignmen
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
 import { placeInUpNextOrder } from './lib/upNextOrder'
 import {
-  ALL_PROJECTS,
-  CUSTOM_PROJECTS,
   groupDisplayName,
-  loadActiveView,
+  loadActiveGroupId,
+  loadCustomSelection,
   loadProjectGroups,
-  resolveVisibleProjectIds,
-  saveActiveView,
+  saveActiveGroupId,
+  saveCustomSelection,
   saveProjectGroups,
 } from './lib/projectGroups'
+import { selectedIds } from './lib/projectSelection'
 import TokenGate from './components/TokenGate'
 import SettingsPanel from './components/SettingsPanel'
 import ProjectSwitcher from './components/ProjectSwitcher'
@@ -63,7 +63,6 @@ import { useCalendarFeed } from './lib/forecast/useCalendarFeed'
 // label alone decides membership, so ids here for unlabeled tasks are ignored.
 const UP_NEXT_ORDER_KEY = 'topdoist:upnext'
 const ASSIGNMENT_MODE_KEY = 'topdoist:assignmentMode'
-const PROJECT_FILTER_KEY = 'topdoist:selectedProjectIds'
 const LEAD_TIMES_KEY = 'topdoist:leadTimes'
 const HOLD_LABELS_KEY = 'topdoist:holdLabels'
 // Label bonuses were replaced by lead times; the old setting is cleared on load.
@@ -175,19 +174,6 @@ function loadAssignmentMode() {
     return localStorage.getItem(ASSIGNMENT_MODE_KEY) ?? DEFAULT_ASSIGNMENT_MODE
   } catch {
     return DEFAULT_ASSIGNMENT_MODE
-  }
-}
-
-// The projects ticked by hand in Settings, shown while the "Custom" view is
-// active. `null` means there's no such selection — the default. Once the
-// user unchecks anything, this holds the explicit list of project ids still
-// selected.
-function loadCustomProjectIds() {
-  try {
-    const raw = localStorage.getItem(PROJECT_FILTER_KEY)
-    return raw == null ? null : JSON.parse(raw)
-  } catch {
-    return null
   }
 }
 
@@ -309,11 +295,11 @@ export default function App() {
   // even between Todoist polls.
   const [now, setNow] = useState(() => new Date())
   const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(loadDefaultDurationMinutes)
-  const [customProjectIds, setCustomProjectIds] = useState(loadCustomProjectIds)
   const [projectGroups, setProjectGroups] = useState(loadProjectGroups)
-  // Which projects are showing on this device: everything, a group's id, or
-  // the hand-picked selection.
-  const [savedProjectView, setSavedProjectView] = useState(() => loadActiveView(customProjectIds !== null))
+  // The group showing on this device, or null. Without one, the one-off
+  // selection made in Settings applies (null = every project).
+  const [activeGroupId, setActiveGroupId] = useState(() => loadActiveGroupId(projectGroups))
+  const [customProjects, setCustomProjects] = useState(() => (activeGroupId === null ? loadCustomSelection() : null))
   const [assignmentMode, setAssignmentMode] = useState(loadAssignmentMode)
   const [openInDesktopApp, setOpenInDesktopApp] = useState(loadOpenInDesktopApp)
   const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
@@ -385,16 +371,9 @@ export default function App() {
       // ignore storage failures
     }
   }, [assignmentMode])
-  useEffect(() => {
-    try {
-      if (customProjectIds === null) localStorage.removeItem(PROJECT_FILTER_KEY)
-      else localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(customProjectIds))
-    } catch {
-      // ignore storage failures
-    }
-  }, [customProjectIds])
   useEffect(() => saveProjectGroups(projectGroups), [projectGroups])
-  useEffect(() => saveActiveView(savedProjectView), [savedProjectView])
+  useEffect(() => saveActiveGroupId(activeGroupId), [activeGroupId])
+  useEffect(() => saveCustomSelection(customProjects), [customProjects])
   useEffect(() => {
     try {
       localStorage.setItem(LEAD_TIMES_KEY, JSON.stringify(leadTimes))
@@ -554,17 +533,13 @@ export default function App() {
   const sectionsById = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, s])), [sections])
   const tasksById = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t])), [tasks])
 
-  // A saved view can point at something that's since gone (a deleted group);
-  // that shows everything.
-  const activeGroup = projectGroups.find((g) => g.id === savedProjectView) ?? null
-  const projectView =
-    activeGroup || (savedProjectView === CUSTOM_PROJECTS && customProjectIds !== null) ? savedProjectView : ALL_PROJECTS
-
-  // The projects to show, or null for no filter. Groups are worked out from
-  // the current project tree, so a new sub-project joins on the next refresh.
-  const selectedProjectIds = useMemo(
-    () => resolveVisibleProjectIds(projectView, { groups: projectGroups, customIds: customProjectIds, projects }),
-    [projectView, projectGroups, customProjectIds, projects],
+  // The projects to show, worked out from the current project tree, so a new
+  // sub-project joins on the next refresh. Null means no filter at all.
+  const activeGroup = projectGroups.find((g) => g.id === activeGroupId) ?? null
+  const projectSelection = activeGroup ? activeGroup.projects : customProjects
+  const visibleProjectIds = useMemo(
+    () => (projectSelection === null ? null : selectedIds(projectSelection, projects)),
+    [projectSelection, projects],
   )
 
   // Parents of at least one open subtask. Built from the active-task fetch,
@@ -595,9 +570,9 @@ export default function App() {
   const labeledUpNextTasks = useMemo(
     () =>
       tasks.filter(
-        (t) => hasUpNextLabel(t) && (selectedProjectIds === null || selectedProjectIds.includes(t.project_id)),
+        (t) => hasUpNextLabel(t) && (visibleProjectIds === null || visibleProjectIds.has(t.project_id)),
       ),
-    [tasks, selectedProjectIds],
+    [tasks, visibleProjectIds],
   )
 
   const upNextTasks = useMemo(() => {
@@ -618,13 +593,13 @@ export default function App() {
       // subtask you've put in Up Next yourself stays there, the same way Up
       // Next overrides lead times and holds.
       if (hideSubtasks && t.parent_id) return false
-      if (selectedProjectIds !== null && !selectedProjectIds.includes(t.project_id)) return false
+      if (visibleProjectIds !== null && !visibleProjectIds.has(t.project_id)) return false
       if (!passesAssignmentFilter(t, { mode: assignmentMode, project: projectsById[t.project_id], currentUserId })) {
         return false
       }
       return true
     })
-  }, [tasks, selectedProjectIds, assignmentMode, projectsById, currentUserId, hideSubtasks])
+  }, [tasks, visibleProjectIds, assignmentMode, projectsById, currentUserId, hideSubtasks])
 
   const searchedTasks = useMemo(
     () => filteredTasks.filter((t) => taskMatchesSearch(t, searchQuery, { projectsById, sectionsById })),
@@ -869,32 +844,21 @@ export default function App() {
     }
   }
 
-  function isProjectSelected(projectId) {
-    return selectedProjectIds === null || selectedProjectIds.includes(projectId)
+  function handleSelectGroup(groupId) {
+    setActiveGroupId(groupId)
+    setCustomProjects(null)
   }
 
-  // Judged against the projects that exist now rather than the saved list,
-  // which can still hold ids of projects deleted since it was saved.
-  const allProjectsSelected = projects.length > 0 && projects.every((p) => isProjectSelected(p.id))
-
-  // Rebuilt from the current projects on every toggle, so ids of deleted
-  // projects drop out. Selecting every project goes back to `null` (no
-  // filter), so projects created later show up too. Starting from a group
-  // makes a one-off copy of it ("Custom"); the group itself doesn't change.
-  function handleToggleProject(projectId) {
-    const selected = new Set(projects.filter((p) => isProjectSelected(p.id)).map((p) => p.id))
-    if (selected.has(projectId)) selected.delete(projectId)
-    else selected.add(projectId)
-    applyCustomProjects(selected.size === projects.length ? null : Array.from(selected))
+  // Changing the checklist in Settings. Starting from a group makes a one-off
+  // copy of it ("Custom"); the group itself doesn't change.
+  function handleCustomProjectsChange(selection) {
+    setActiveGroupId(null)
+    setCustomProjects(selection)
   }
 
-  function handleToggleAllProjects() {
-    applyCustomProjects(allProjectsSelected ? [] : null)
-  }
-
-  function applyCustomProjects(ids) {
-    setCustomProjectIds(ids)
-    setSavedProjectView(ids === null ? ALL_PROJECTS : CUSTOM_PROJECTS)
+  function handleProjectGroupsChange(groups) {
+    setProjectGroups(groups)
+    if (!groups.some((g) => g.id === activeGroupId)) setActiveGroupId(null)
   }
 
   function handleSetLeadTime(label, value) {
@@ -1014,9 +978,9 @@ export default function App() {
       {view === 'tasks' && (
         <ProjectSwitcher
           groups={projectGroups}
-          activeView={projectView}
-          hasCustomSelection={customProjectIds !== null}
-          onSelect={setSavedProjectView}
+          activeGroupId={activeGroupId}
+          customActive={activeGroup === null && customProjects !== null}
+          onSelect={handleSelectGroup}
         />
       )}
 
@@ -1177,12 +1141,10 @@ export default function App() {
         onDefaultDurationChange={setDefaultDurationMinutes}
         projects={projects}
         projectGroups={projectGroups}
-        onProjectGroupsChange={setProjectGroups}
+        onProjectGroupsChange={handleProjectGroupsChange}
         activeGroupName={activeGroup ? groupDisplayName(activeGroup) : null}
-        isProjectSelected={isProjectSelected}
-        allProjectsSelected={allProjectsSelected}
-        onToggleProject={handleToggleProject}
-        onToggleAllProjects={handleToggleAllProjects}
+        projectSelection={projectSelection}
+        onProjectSelectionChange={handleCustomProjectsChange}
         assignmentMode={assignmentMode}
         onAssignmentModeChange={setAssignmentMode}
         leadTimes={leadTimes}

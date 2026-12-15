@@ -4,6 +4,8 @@
 // and its sub-projects. Lead times, hold labels and the shared-project rule
 // are shared with the Tasks view.
 
+import { normalizeSelection, selectedIds } from '../projectSelection.js'
+
 const STORAGE_KEY = 'topdoist:forecastSettings'
 
 // 0 = Sunday … 6 = Saturday
@@ -36,8 +38,9 @@ export const DEFAULT_FORECAST_SETTINGS = {
   // they don't take away task time (the tasks already count it).
   taskEventKeyword: '[task]',
   // null = automatic (a project named "Work" and everything under it; all
-  // projects if there's no "Work"). Otherwise an explicit list of ids.
-  projectIds: null,
+  // projects if there's no "Work"). Otherwise a list of { id, subprojects }
+  // (see projectSelection.js).
+  projects: null,
   // Minutes assumed for a task with no duration in Todoist.
   defaultDurationMinutes: 30,
   // Multiplies every estimate (1.25 = "things take 25% longer than I think").
@@ -92,7 +95,8 @@ export function normalizeForecastSettings(raw) {
     reserves,
     minGapMinutes: clampNumber(raw.minGapMinutes, 0, 240, d.minGapMinutes),
     taskEventKeyword: typeof raw.taskEventKeyword === 'string' ? raw.taskEventKeyword : d.taskEventKeyword,
-    projectIds: Array.isArray(raw.projectIds) ? raw.projectIds.map(String) : null,
+    // `projectIds` is the older format: a plain list of ids.
+    projects: normalizeSelection(raw.projects ?? raw.projectIds),
     defaultDurationMinutes: clampNumber(raw.defaultDurationMinutes, 0, 24 * 60, d.defaultDurationMinutes),
     estimateFactor: clampNumber(raw.estimateFactor, 0.1, 5, d.estimateFactor),
     yellowFreeHours,
@@ -127,22 +131,15 @@ export function parseSelfEmails(value) {
     .filter((s) => s.includes('@'))
 }
 
-// The projects the forecast covers, as a Set of ids. "Automatic" picks a
-// top-level project named "Work" plus everything nested under it.
-export function resolveForecastProjectIds(settings, projects) {
-  if (Array.isArray(settings.projectIds)) return new Set(settings.projectIds)
+// The forecast's choice of projects. "Automatic" picks a top-level project
+// named "Work" plus everything nested under it.
+export function forecastSelection(settings, projects) {
+  if (settings.projects !== null) return settings.projects
   const work = projects.find((p) => !p.parent_id && p.name.trim().toLowerCase() === 'work')
-  if (!work) return new Set(projects.map((p) => p.id))
-  const ids = new Set([work.id])
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const p of projects) {
-      if (p.parent_id && ids.has(p.parent_id) && !ids.has(p.id)) {
-        ids.add(p.id)
-        grew = true
-      }
-    }
-  }
-  return ids
+  return work ? [{ id: work.id, subprojects: true }] : null
+}
+
+// The projects the forecast covers, as a Set of ids.
+export function resolveForecastProjectIds(settings, projects) {
+  return selectedIds(forecastSelection(settings, projects), projects)
 }
