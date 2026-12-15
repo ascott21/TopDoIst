@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import SectionToggle from './SectionToggle'
 import ProjectFilter from './ProjectFilter'
-import { DEFAULT_FORECAST_SETTINGS, WEEKDAY_LABELS, resolveForecastProjectIds } from '../lib/forecast/settings'
+import { DEFAULT_FORECAST_SETTINGS, WEEKDAY_LABELS, forecastSelection } from '../lib/forecast/settings'
+import { asList } from '../lib/projectSelection'
 
 const COLLAPSED_KEY = 'topdoist:forecastSettingsCollapsed'
 // Monday first, the way a work week reads.
@@ -140,15 +141,7 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
   const setDay = (wd, patch) => set({ workHours: settings.workHours.map((h, i) => (i === wd ? { ...h, ...patch } : h)) })
   const setReserve = (id, patch) => set({ reserves: settings.reserves.map((r) => (r.id === id ? { ...r, ...patch } : r)) })
 
-  const selectedIds = resolveForecastProjectIds(settings, projects)
-  const automatic = settings.projectIds === null
-  const allSelected = projects.length > 0 && projects.every((p) => selectedIds.has(p.id))
-  const toggleProject = (id) => {
-    const next = new Set(selectedIds)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    set({ projectIds: [...next] })
-  }
+  const automatic = settings.projects === null
 
   return (
     <div className="settings-overlay" onClick={onClose}>
@@ -363,7 +356,7 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
           title="Projects"
           action={
             !automatic && (
-              <button type="button" className="link-button" onClick={() => set({ projectIds: null })}>
+              <button type="button" className="link-button" onClick={() => set({ projects: null })}>
                 Automatic
               </button>
             )
@@ -377,10 +370,9 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
           </span>
           <ProjectFilter
             projects={projects}
-            isSelected={(id) => selectedIds.has(id)}
-            allSelected={allSelected}
-            onToggleProject={toggleProject}
-            onToggleAll={() => set({ projectIds: allSelected ? [] : projects.map((p) => p.id) })}
+            selection={forecastSelection(settings, projects)}
+            // null already means "automatic" here, so "all" is spelled out.
+            onChange={(selection) => set({ projects: asList(selection, projects) })}
           />
         </Section>
       </aside>
