@@ -53,6 +53,7 @@ import SectionToggle from './components/SectionToggle'
 import DropSection from './components/DropSection'
 import ForecastView from './components/ForecastView'
 import ForecastSettings from './components/ForecastSettings'
+import { loadPlan, savePlan } from './lib/forecast/blocks'
 import { buildForecast } from './lib/forecast/engine'
 import { expandCalendar } from './lib/forecast/ical'
 import { addDays, dayKey, keyToDate } from './lib/forecast/days'
@@ -663,6 +664,10 @@ export default function App() {
       selfEmails: parseSelfEmails(forecastSettings.selfEmails),
     })
   }, [calendarFeed.calendar, todayKey, forecastSettings.selfEmails])
+  // Which days tasks were last shown on, so they don't hop around every time
+  // the forecast is recalculated (each minute, as today's time runs down).
+  const forecastPlan = useRef(undefined)
+  if (forecastPlan.current === undefined) forecastPlan.current = loadPlan()
   const forecast = useMemo(() => {
     if (view !== 'forecast') return null
     return buildForecast({
@@ -675,8 +680,17 @@ export default function App() {
       assignmentMode,
       currentUserId,
       now,
+      previousPlan: forecastPlan.current,
     })
   }, [view, tasks, projects, calendarOccurrences, forecastSettings, leadTimes, holdLabels, assignmentMode, currentUserId, now])
+  // Only remember a complete picture: before tasks or the calendar have
+  // loaded, the forecast would put everything somewhere else.
+  const forecastReady = tasks.length > 0 && (!forecastSettings.icalUrl || !!calendarFeed.calendar)
+  useEffect(() => {
+    if (!forecast || !forecastReady) return
+    forecastPlan.current = forecast.plan
+    savePlan(forecast.plan)
+  }, [forecast, forecastReady])
 
   // Purely local — where a task sits within Up Next isn't something
   // Todoist's API can store, so reordering never touches the network.

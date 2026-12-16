@@ -21,7 +21,7 @@
 //     no matter its due date or lead time — even overdue — until the label
 //     comes off. Held tasks get their own "On hold" section, not "Not yet".
 
-import { dueCalendarDate, dueHasTime, dueInstant } from './dueDate'
+import { dueCalendarDate, dueHasTime, dueInstant } from './dueDate.js'
 
 export const LEAD_UNITS = ['days', 'hours']
 

@@ -429,12 +429,32 @@ its due date:
 - **Not counted**: tasks with no due date (and on-hold tasks, unless
   counted) — both are listed at the bottom of the forecast.
 
-Then the work is **leveled**: every task's hours are spread across the days
-in its window so that days end up as evenly booked (as a % of their task
-time) as the deadlines allow. Under the hood it repeatedly re-spreads one
-task at a time against everyone else's load, which settles on the most
-balanced plan overall (it minimizes Σ load² ÷ task time, so peaks get pushed
-down wherever any task has room to move).
+Then the work is **leveled**: each task goes on the least booked days in its
+window, so that days end up as evenly booked (as a % of their task time) as
+the deadlines and the minimum block allow. Under the hood it repeatedly
+re-places one task at a time against everyone else's load until nothing
+improves (every move lowers Σ load² ÷ task time, so peaks get pushed down
+wherever any task has room to move).
+
+- **Minimum time block** (default 20 min): a task is never split into pieces
+  shorter than this. So anything under twice the minimum stays whole on one
+  day — with the default, a 30-minute task does even at a 1.25 estimate
+  factor — and longer ones can split. It only limits splitting: a 5-minute
+  task still counts as 5 minutes. (A task too long for any single day in its
+  window is split anyway.) Overdue work follows the same rule. Set it to 0 to
+  spread tasks like liquid: perfectly even days, but made of slivers.
+- **Earliest day wins** when several are about even (within 5% of a day's
+  task time), unless that would overbook it.
+- **Tasks stay put**: the forecast is recalculated every minute as today's
+  time runs down, so each task keeps the day it was last shown on unless
+  another is clearly less booked (by 10% of a day's task time), its day is
+  overbooked, or it no longer fits there. The last plan is remembered in
+  this browser (task ids, dates and hours only), so two devices can show a
+  task on different days. The day is a suggestion either way — nothing is
+  written to Todoist.
+
+Crunches and Start by are worked out from hours and due dates, not from
+where leveling put each task, so the minimum block barely touches them.
 
 ### What it shows
 
@@ -487,7 +507,7 @@ occurrences that were moved or cancelled.
 The gear opens Forecast settings while the Forecast is showing: calendar
 address and your email, task-time keyword, work hours per weekday, the
 minimum usable gap, reserved time, default duration, estimate factor,
-"start by" threshold, whether on-hold tasks count (and for how many work
+minimum time block, "start by" threshold, whether on-hold tasks count (and for how many work
 days), how many weeks to look ahead (default 4), the
 yellow/red free-time thresholds, and which projects count. Lead-time labels, hold
 labels and the shared-project rule are shared with the Tasks view.
@@ -505,7 +525,8 @@ Integrations → Developer). The token is stored only in your browser's
 never passes through any server of ours.
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
-extra to install). They cover choosing projects, project groups and the Up Next order.
+extra to install). They cover choosing projects, project groups, the Up Next order and how the
+Forecast splits tasks into blocks.
 
 ## Deploying
 

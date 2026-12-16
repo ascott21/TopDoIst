@@ -1,0 +1,172 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { normalizePlan, placeAsap, placeBlocks, splitIntoBlocks, worthMoving } from './blocks.js'
+import { buildForecast } from './engine.js'
+import { DEFAULT_FORECAST_SETTINGS, normalizeForecastSettings } from './settings.js'
+
+const MIN = 1 / 60
+const minutes = (pieces) => pieces.map((h) => Math.round(h * 60))
+
+// Monday Dec 14 2026, before work. Days have 8h15m of task time (9h less
+// 45 min of lunch) unless an event takes some away.
+const NOW = new Date(2026, 11, 14, 8, 0)
+
+function task(id, mins, due, extra = {}) {
+  return {
+    id,
+    content: id,
+    project_id: 'work',
+    priority: 1,
+    labels: [],
+    description: '',
+    duration: { amount: mins, unit: 'minute' },
+    due: { date: due, string: '', is_recurring: false },
+    ...extra,
+  }
+}
+
+function event(day, from, to) {
+  return {
+    id: `${day}-${from}`,
+    summary: 'Meeting',
+    allDay: false,
+    status: 'CONFIRMED',
+    start: new Date(2026, 11, day, from).getTime(),
+    end: new Date(2026, 11, day, to).getTime(),
+  }
+}
+
+function forecast(tasks, { settings = {}, events = [], now = NOW, previousPlan } = {}) {
+  return buildForecast({
+    tasks,
+    projects: [{ id: 'work', name: 'Work' }],
+    occurrences: events,
+    settings: { ...DEFAULT_FORECAST_SETTINGS, ...settings },
+    leadTimes: {},
+    holdLabels: ['waiting'],
+    assignmentMode: 'all',
+    currentUserId: 'me',
+    now,
+    previousPlan,
+  })
+}
+
+// { 'YYYY-MM-DD': minutes } for one task.
+function daysOf(result, id) {
+  const out = {}
+  for (const day of result.days) {
+    for (const a of day.allocations) if (a.item.task.id === id) out[day.key] = Math.round(a.hours * 60)
+  }
+  return out
+}
+
+test('tasks under two blocks stay whole, longer ones split with no small leftovers', () => {
+  assert.deepEqual(minutes(splitIntoBlocks(5 * MIN, 20 * MIN)), [5])
+  assert.deepEqual(minutes(splitIntoBlocks(30 * MIN, 20 * MIN)), [30])
+  assert.deepEqual(minutes(splitIntoBlocks(40 * MIN, 20 * MIN)), [20, 20])
+  assert.deepEqual(minutes(splitIntoBlocks(90 * MIN, 20 * MIN)), [30, 20, 20, 20])
+})
+
+test('a task too long for any one day is split further', () => {
+  assert.deepEqual(splitIntoBlocks(6, 4, 3), [3, 3])
+})
+
+test('a 5-minute task lands on one day and counts as 5 minutes', () => {
+  const result = forecast([task('quick', 5, '2026-12-18')])
+  assert.deepEqual(daysOf(result, 'quick'), { '2026-12-14': 5 })
+  assert.equal(Math.round(result.totals.taskHours * 60), 5)
+})
+
+test('a 30-minute task stays whole with a 1.25 estimate factor', () => {
+  const result = forecast([task('a', 30, '2026-12-18')], { settings: { estimateFactor: 1.25 } })
+  assert.deepEqual(Object.values(daysOf(result, 'a')), [38])
+})
+
+test('a longer task splits, never into pieces under the minimum', () => {
+  const result = forecast([task('long', 240, '2026-12-18')])
+  const pieces = Object.values(daysOf(result, 'long'))
+  assert.ok(pieces.length > 1)
+  assert.ok(pieces.every((m) => m >= 20))
+  assert.equal(pieces.reduce((a, b) => a + b), 240)
+})
+
+test('earliest day wins when days are about even, but not over a busy one', () => {
+  assert.deepEqual(placeBlocks([0, 1, 2], [8, 8, 8], [1.2, 1, 1], 0.25, null, 1 / 3), [[0, 0.25]])
+  assert.deepEqual(placeBlocks([0, 1, 2], [8, 8, 8], [5, 1, 1], 0.25, null, 1 / 3), [[1, 0.25]])
+})
+
+test('the earliest day does not win if it would be overbooked', () => {
+  assert.deepEqual(placeBlocks([0, 1], [8, 8], [7.8, 7.5], 0.5, null, 1 / 3), [[1, 0.5]])
+})
+
+test('partial days keep their limits', () => {
+  // 1h allowed on day 1 (due mid-day); day 0 is busy but has to take the rest.
+  const placed = new Map(placeBlocks([0, 1], [8, 8], [6, 0], 2, new Map([[1, 1]]), 0.5))
+  assert.equal(placed.get(1), 1)
+  assert.equal(placed.get(0), 1)
+})
+
+test('overdue work is split the same way', () => {
+  // 10 min left today: not worth starting a 30-min task...
+  assert.deepEqual(placeAsap([8, 8], [8 - 10 * MIN, 0], 0.5, 20 * MIN), { placed: [[1, 0.5]], left: 0 })
+  // ...but a 10-min one fits.
+  const short = placeAsap([8, 8], [7.5, 0], 10 * MIN, 20 * MIN)
+  assert.deepEqual(short.placed.map(([d]) => d), [0])
+  // 50 min with 45 free today: leaves a full block for tomorrow, not 5 min.
+  const split = placeAsap([8, 8], [7.25, 0], 50 * MIN, 20 * MIN)
+  assert.deepEqual(split.placed.map(([d, h]) => [d, Math.round(h * 60)]), [[0, 30], [1, 20]])
+})
+
+test('a task stays on its day unless moving clearly helps', () => {
+  const caps = [8, 8]
+  assert.equal(worthMoving([[1, 0.5]], [[0, 0.5]], caps, [2, 2.4], true), false)
+  assert.equal(worthMoving([[1, 0.5]], [[0, 0.5]], caps, [2, 2.4], false), true)
+  assert.equal(worthMoving([[1, 0.5]], [[0, 0.5]], caps, [2, 5], true), true)
+  // Never stays on an overbooked day just to hold still.
+  assert.equal(worthMoving([[1, 0.5]], [[0, 0.5]], caps, [7.2, 7.8], true), true)
+})
+
+test('the last plan is kept as time passes, and dropped when it stops fitting', () => {
+  const tasks = [task('a', 30, '2026-12-18'), task('b', 30, '2026-12-18')]
+  const shown = { minBlock: 20, tasks: { 'a@2026-12-18': [['2026-12-16', 0.5]] } }
+  assert.deepEqual(daysOf(forecast(tasks, { previousPlan: shown }), 'a'), { '2026-12-16': 30 })
+  // That day fills up with meetings: it moves.
+  const busy = forecast(tasks, { previousPlan: shown, events: [event(16, 8, 18)] })
+  assert.deepEqual(Object.keys(daysOf(busy, 'a')), ['2026-12-14'])
+  // The task got longer, or the minimum changed: planned afresh.
+  assert.equal(daysOf(forecast([task('a', 35, '2026-12-18')], { previousPlan: shown }), 'a')['2026-12-14'], 35)
+  assert.deepEqual(daysOf(forecast(tasks, { previousPlan: { ...shown, minBlock: 30 } }), 'a'), { '2026-12-14': 30 })
+})
+
+test('a plan from a day that has passed is ignored', () => {
+  const shown = { minBlock: 20, tasks: { 'a@2026-12-18': [['2026-12-14', 0.5]] } }
+  const result = forecast([task('a', 30, '2026-12-18')], { previousPlan: shown, now: new Date(2026, 11, 15, 8, 0) })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-15': 30 })
+})
+
+test('a blocked task never comes before its blocker', () => {
+  const blocked = task('second', 90, '2026-12-17', {
+    description: 'Blocked by: [first](https://app.todoist.com/app/task/first-first)',
+  })
+  const result = forecast([task('first', 90, '2026-12-17'), blocked])
+  const last = Object.keys(daysOf(result, 'first')).at(-1)
+  assert.ok(Object.keys(daysOf(result, 'second'))[0] >= last)
+})
+
+test('0 spreads tasks evenly, as before', () => {
+  const result = forecast([task('quick', 5, '2026-12-18')], { settings: { minBlockMinutes: 0 } })
+  assert.equal(Object.keys(daysOf(result, 'quick')).length, 5)
+})
+
+test('settings saved before this one get the 20-minute default', () => {
+  assert.equal(normalizeForecastSettings({ horizonWeeks: 6 }).minBlockMinutes, 20)
+  assert.equal(normalizeForecastSettings({ minBlockMinutes: 0 }).minBlockMinutes, 0)
+})
+
+test('a damaged saved plan is ignored', () => {
+  assert.equal(normalizePlan('x'), null)
+  assert.deepEqual(normalizePlan({ minBlock: 20, tasks: { a: [['2026-12-16', 0.5]], b: 'x', c: [['soon', 1]] } }), {
+    minBlock: 20,
+    tasks: { a: [['2026-12-16', 0.5]] },
+  })
+})

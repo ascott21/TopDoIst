@@ -16,7 +16,7 @@
 // handled. Anything else returns null and is listed in the Forecast as
 // "couldn't expand" rather than silently dropped.
 
-import { addDays, daysBetween, daysInMonth, dayKey, keyToDate } from './days'
+import { addDays, daysBetween, daysInMonth, dayKey, keyToDate } from './days.js'
 
 const WEEKDAY_NAMES = {
   sun: 0, sunday: 0, sundays: 0,

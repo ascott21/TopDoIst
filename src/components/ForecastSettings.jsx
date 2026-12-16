@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import SectionToggle from './SectionToggle'
 import ProjectFilter from './ProjectFilter'
 import { DEFAULT_FORECAST_SETTINGS, WEEKDAY_LABELS, forecastSelection } from '../lib/forecast/settings'
+import { formatMinutes } from '../lib/duration'
 import { asList } from '../lib/projectSelection'
 
 const COLLAPSED_KEY = 'topdoist:forecastSettingsCollapsed'
@@ -286,6 +287,20 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
             onCommit={(estimateFactor) => set({ estimateFactor })}
           />
           <span className="weight-hint">Multiplies every estimate — 1.25 if things usually take a quarter longer than planned.</span>
+          <NumberField
+            label="Minimum time block"
+            value={settings.minBlockMinutes}
+            min={0}
+            max={240}
+            step={5}
+            suffix="min"
+            onCommit={(minBlockMinutes) => set({ minBlockMinutes })}
+          />
+          <span className="weight-hint">
+            {settings.minBlockMinutes > 0
+              ? `Tasks aren't split into pieces shorter than this, so any task under ${formatMinutes(2 * settings.minBlockMinutes)} (after the estimate factor) stays on one day. Shorter tasks still count at their own length.`
+              : 'Off: tasks are spread as evenly as possible, however small the pieces.'}
+          </span>
           <NumberField
             label="Show “start by” for tasks of at least"
             value={settings.startByMinHours}
