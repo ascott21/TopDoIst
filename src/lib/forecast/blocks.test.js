@@ -232,3 +232,24 @@ test('the minimum block never changes how much work is due, only what is planned
     assert.ok(Math.abs(totals.dueHours + totals.aheadHours - totals.taskHours) < 1e-6)
   }
 })
+
+test("today's list drops events once they're over", () => {
+  const allDay = {
+    id: 'all-day',
+    summary: 'Conference',
+    allDay: true,
+    status: 'CONFIRMED',
+    start: new Date(2026, 11, 14).getTime(),
+    end: new Date(2026, 11, 15).getTime(),
+  }
+  const events = [event(14, 9, 10), event(14, 10, 12), event(14, 14, 15), event(15, 9, 10), allDay]
+  const listed = (hour, minute = 0) => {
+    const { days } = forecast([], { events, now: new Date(2026, 11, 14, hour, minute) })
+    return [days[0], days[1]].map((d) => d.events.map((e) => e.id))
+  }
+  assert.deepEqual(listed(8)[0], ['14-9', '14-10', '14-14', 'all-day'])
+  // 10:30: the first is over, the second is still going.
+  assert.deepEqual(listed(10, 30)[0], ['14-10', '14-14', 'all-day'])
+  assert.deepEqual(listed(15)[0], ['all-day'])
+  assert.deepEqual(listed(15)[1], ['15-9'])
+})

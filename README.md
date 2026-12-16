@@ -479,7 +479,8 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   the day is overbooked). Free turns yellow under 2 hours and red under 0
   (both adjustable). Week headers show the same totals. Click a day
   to see which tasks are claiming its time and which events count (ignored
-  events are struck through with the reason).
+  events are struck through with the reason). Today's list drops each event
+  once it's over.
 - **Crunches**: date ranges where the work that has to start *and* finish
   inside the range is more than the task time in it — or a single task
   that can't fit its own window (usually a mid-day due time). No amount of

@@ -40,8 +40,10 @@ export function computeDayCapacities({ firstDay, dayCount, now, occurrences, set
     const endMin = parseClock(hours.end)
     const isWorkday = hours.enabled && startMin !== null && endMin !== null && endMin > startMin
 
-    // Events touching this calendar day, for display and busy time.
-    const events = classified.filter((e) => e.start < dayEnd && e.end > dayStart)
+    // Events touching this calendar day, for display and busy time. Once one
+    // is over it's dropped: today only counts (and lists) what's left.
+    const from = Math.max(dayStart, now.getTime())
+    const events = classified.filter((e) => e.start < dayEnd && e.end > from)
 
     const entry = {
       key,
