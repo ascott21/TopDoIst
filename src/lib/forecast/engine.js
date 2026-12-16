@@ -4,10 +4,13 @@
 // 1. Capacity — each day's task hours: work hours − meetings − short gaps −
 //    reserved time (capacity.js).
 // 2. Work items — every task in scope becomes one item (recurring tasks
-//    one per projected occurrence) with hours (duration or the default,
-//    × the estimate factor) and a window: from its start (lead-time label,
-//    else today for one-off tasks, else the day after the previous
-//    occurrence) to its due date.
+//    one per projected occurrence) with its own length (duration or the
+//    default) and a window: from its start (lead-time label, else today for
+//    one-off tasks, else the day after the previous occurrence) to its due
+//    date. All planning below uses `hours`, which is that length plus its
+//    share of the buffer for unplanned work, so every day a task is planned
+//    on keeps room for the buffer too. What's reported splits the two:
+//    tasks at their own length (`taskHours`), buffer per day.
 // 3. Overdue items are placed first, as soon as possible: today's free time,
 //    then tomorrow's, until they're done.
 // 4. Dependencies ("Blocked by:" links) — a blocked task can't start before
@@ -192,8 +195,10 @@ export function buildForecast({
   const projectIds = resolveForecastProjectIds(settings, projects)
   const projectsById = Object.fromEntries(projects.map((p) => [p.id, p]))
   const tasksById = Object.fromEntries(tasks.map((t) => [t.id, t]))
-  const factor = settings.estimateFactor
-  const minBlock = settings.minBlockMinutes / 60
+  // Planned hours per hour of task work: 1.25 with a 25% buffer.
+  const withBuffer = 1 + settings.bufferPercent / 100
+  // The minimum block is about the task itself, so it's scaled to match.
+  const minBlock = (settings.minBlockMinutes / 60) * withBuffer
   const idxOf = (key) => daysBetween(today, key)
 
   const notes = { undated: [], held: [], heldCounted: 0, unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0 }
@@ -241,7 +246,7 @@ export function buildForecast({
       usedDefault = false
     }
     if (!(minutes > 0)) continue
-    prepared.push({ task, hours: (minutes * factor) / 60, usedDefault, held })
+    prepared.push({ task, hours: (minutes * withBuffer) / 60, usedDefault, held })
   }
 
   // How far to compute: the horizon, stretched to cover the deadlines of
@@ -341,7 +346,7 @@ export function buildForecast({
         due,
         occurrence: n,
         hours: itemHours,
-        fullHours: hours,
+        taskHours: itemHours / withBuffer,
         usedDefault,
         isAsap,
         release: releaseIdx,
@@ -493,7 +498,7 @@ export function buildForecast({
     const entry = previousPlan.tasks[it.id]
     if (!entry) return null
     const total = entry.reduce((s, [, h]) => s + h, 0)
-    return Math.abs(total - it.hours) < 0.01 ? entry.map(([key, h]) => [idxOf(key), h]) : null
+    return Math.abs(total - it.taskHours) < 0.01 ? entry.map(([key, h]) => [idxOf(key), h * withBuffer]) : null
   }
   const stillFits = (placement, days, it) =>
     placement.every(([d, h]) => days.includes(d) && caps[d] > EPS && h <= (it.dayBounds.get(d) ?? Infinity) + EPS)
@@ -555,7 +560,11 @@ export function buildForecast({
   }
 
   // Crunches: ranges where must-do work exceeds capacity.
-  const crunches = findCrunches(flex, asapLoads, caps, horizonDays, computeDays)
+  const crunches = findCrunches(flex, asapLoads, caps, horizonDays, computeDays).map((c) => ({
+    ...c,
+    taskHours: c.demand / withBuffer,
+    bufferHours: c.demand - c.demand / withBuffer,
+  }))
 
   // Start by: as-late-as-possible schedule against what's left after overdue work.
   const startBy = latestStarts(flex, caps, asapLoads, settings.startByMinHours, horizonDays)
@@ -565,28 +574,29 @@ export function buildForecast({
     const allocations = []
     for (const it of items) {
       const h = it.alloc.get(d)
-      if (h > 0.004) allocations.push({ item: it, hours: h })
+      if (h > 0.004) allocations.push({ item: it, hours: h / withBuffer })
     }
     allocations.sort((a, b) => Number(b.item.isAsap) - Number(a.item.isAsap) || b.hours - a.hours)
-    const taskHours = loads[d]
+    const taskHours = loads[d] / withBuffer
+    const bufferHours = loads[d] - taskHours
     const cap = cd.capacityHours
-    // The day's three numbers: busy (meetings, reserved time and gaps too
-    // short to use — everything that isn't task time), tasks, and free
+    // The day's numbers: busy (meetings, reserved time and gaps too short
+    // to use — everything that isn't task time), tasks, buffer, and free
     // (task time left over; negative when overbooked). They add up to the
     // work day. Colors go by how little free time is left.
     const busyHours = (cd.meetingMinutes + cd.reservedMinutes + cd.gapMinutes) / 60
-    const freeHours = cap - taskHours
+    const freeHours = cap - taskHours - bufferHours
     let status = 'ok'
     if (cap <= EPS && taskHours <= 0.05) status = 'off'
     else if (freeHours < settings.redFreeHours - 0.05) status = 'red'
     else if (freeHours < settings.yellowFreeHours - 0.05) status = 'yellow'
-    return { ...cd, taskHours, asapHours: asapLoads[d], busyHours, freeHours, status, allocations }
+    return { ...cd, taskHours, bufferHours, busyHours, freeHours, status, allocations }
   })
 
   // What's shown now, for the next forecast to stay close to.
   const plan = { minBlock: settings.minBlockMinutes, tasks: {} }
   if (minBlock > 0) {
-    for (const it of flex) plan.tasks[it.id] = [...it.alloc].map(([d, h]) => [dayKey(addDays(today, d)), h])
+    for (const it of flex) plan.tasks[it.id] = [...it.alloc].map(([d, h]) => [dayKey(addDays(today, d)), h / withBuffer])
   }
 
   const horizonTaskHours = days.reduce((s, d) => s + d.taskHours, 0)
@@ -598,8 +608,8 @@ export function buildForecast({
   let dueHours = 0
   let aheadHours = 0
   for (const it of items) {
-    if (it.isAsap || idxOf(it.dueKey) < horizonDays) dueHours += it.hours
-    else for (const [d, h] of it.alloc) if (d < horizonDays) aheadHours += h
+    if (it.isAsap || idxOf(it.dueKey) < horizonDays) dueHours += it.taskHours
+    else for (const [d, h] of it.alloc) if (d < horizonDays) aheadHours += h / withBuffer
   }
 
   return {
@@ -613,10 +623,11 @@ export function buildForecast({
       taskHours: horizonTaskHours,
       dueHours,
       aheadHours,
+      bufferHours: days.reduce((s, d) => s + d.bufferHours, 0),
       capacityHours: horizonCapacity,
       redDays: days.filter((d) => d.status === 'red').length,
       yellowDays: days.filter((d) => d.status === 'yellow').length,
-      overdueHours: asapItems.reduce((s, it) => s + it.hours, 0),
+      overdueHours: asapItems.reduce((s, it) => s + it.taskHours, 0),
     },
     todayKey: dayKey(today),
     horizonEndKey: dayKey(addDays(today, horizonDays - 1)),
@@ -709,7 +720,7 @@ function latestStarts(items, caps, asapLoads, minHours, horizonDays) {
     result.set(pick, { latestStart: need > EPS ? pick.es : latestStart, cantFit: need > EPS, shortHours: need })
   }
   return items
-    .filter((it) => it.hours >= minHours - EPS)
+    .filter((it) => it.taskHours >= minHours - EPS)
     .map((it) => ({ item: it, ...result.get(it) }))
     .filter((r) => r.latestStart < horizonDays)
     .sort((a, b) => a.latestStart - b.latestStart || a.item.ld - b.item.ld)

@@ -77,9 +77,55 @@ test('a 5-minute task lands on one day and counts as 5 minutes', () => {
   assert.equal(Math.round(result.totals.taskHours * 60), 5)
 })
 
-test('a 30-minute task stays whole with a 1.25 estimate factor', () => {
-  const result = forecast([task('a', 30, '2026-12-18')], { settings: { estimateFactor: 1.25 } })
-  assert.deepEqual(Object.values(daysOf(result, 'a')), [38])
+test('a 30-minute task stays whole, at 30 minutes, with a buffer', () => {
+  const result = forecast([task('a', 30, '2026-12-18')], { settings: { bufferPercent: 25 } })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-14': 30 })
+})
+
+test('the buffer is kept apart from the tasks, day by day', () => {
+  const tasks = [task('a', 120, '2026-12-14'), task('b', 240, '2026-12-18'), task('late', 600, '2027-01-25')]
+  const result = forecast(tasks, { settings: { bufferPercent: 25 } })
+  const monday = result.days[0]
+  assert.ok(monday.taskHours >= 2)
+  for (const d of result.days) {
+    assert.ok(Math.abs(d.bufferHours - d.taskHours * 0.25) < 1e-6)
+    assert.ok(Math.abs(d.capacityHours - d.taskHours - d.bufferHours - d.freeHours) < 1e-6)
+    assert.ok(Math.abs(d.allocations.reduce((s, a) => s + a.hours, 0) - d.taskHours) < 0.01)
+  }
+  const { totals } = result
+  assert.ok(Math.abs(totals.dueHours - 6) < 1e-6) // the tasks' own hours, no buffer
+  assert.ok(Math.abs(totals.bufferHours - (totals.dueHours + totals.aheadHours) * 0.25) < 1e-6)
+})
+
+test('the buffer still counts against free time, colors and crunches', () => {
+  // 7h due today in an 8h15m day: fine on its own, short with a 25% buffer.
+  const tasks = [task('big', 420, '2026-12-14')]
+  assert.equal(forecast(tasks).days[0].status, 'yellow')
+  assert.equal(forecast(tasks).crunches.length, 0)
+  const { days, crunches } = forecast(tasks, { settings: { bufferPercent: 25 } })
+  assert.equal(days[0].status, 'red')
+  assert.equal(Math.round(crunches[0].taskHours * 60), 420)
+  assert.equal(Math.round(crunches[0].bufferHours * 60), 105)
+  assert.equal(Math.round(crunches[0].short * 60), 30)
+})
+
+test('"Start by" goes by a task\'s own length', () => {
+  const sizes = (settings) => forecast([task('a', 100, '2026-12-18'), task('b', 120, '2026-12-18')], { settings }).startBy
+  assert.deepEqual(sizes({ bufferPercent: 25 }).map((s) => [s.item.task.id, s.item.taskHours]), [['b', 2]])
+})
+
+test('changing the buffer keeps tasks on the days they were shown on', () => {
+  const shown = { minBlock: 20, tasks: { 'a@2026-12-18': [['2026-12-16', 0.5]] } }
+  const result = forecast([task('a', 30, '2026-12-18')], { previousPlan: shown, settings: { bufferPercent: 50 } })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-16': 30 })
+})
+
+test('an estimate factor saved earlier becomes the same buffer', () => {
+  assert.equal(normalizeForecastSettings({ estimateFactor: 1.25 }).bufferPercent, 25)
+  assert.equal(normalizeForecastSettings({ estimateFactor: 1.1 }).bufferPercent, 10)
+  assert.equal(normalizeForecastSettings({ estimateFactor: 0.8 }).bufferPercent, 0)
+  assert.equal(normalizeForecastSettings({ estimateFactor: 1.25, bufferPercent: 0 }).bufferPercent, 0)
+  assert.equal(normalizeForecastSettings({}).bufferPercent, 0)
 })
 
 test('a longer task splits, never into pieces under the minimum', () => {
