@@ -267,7 +267,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
         </div>
         <div className="fc-stat">
           <span className="fc-stat-value">{formatHours(totals.capacityHours)}</span>
-          <span className="fc-stat-label">of task time</span>
+          <span className="fc-stat-label">of task time available</span>
         </div>
         <div className={`fc-stat${totals.redDays ? ' fc-stat-red' : ''}`}>
           <span className="fc-stat-value">{totals.redDays}</span>
