@@ -6,8 +6,8 @@
 //   − reserved time (lunch etc., whenever it fits)
 //   = task capacity
 
-import { addDays, atMinutes, dayKey, parseClock } from './days'
-import { classifyEvent } from './ical'
+import { addDays, atMinutes, dayKey, parseClock } from './days.js'
+import { classifyEvent } from './ical.js'
 
 const MS_PER_MIN = 60000
 

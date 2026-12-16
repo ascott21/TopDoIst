@@ -14,12 +14,15 @@
 //    its blocker's planned finish. A chain is balanced as a whole: the
 //    chain's combined window is split between its tasks in proportion to
 //    their hours, so earlier links aren't squeezed against later ones.
-// 5. Everything else is leveled: each item's hours are spread over its
-//    window to make days as evenly loaded (as a % of capacity) as possible.
-//    This repeatedly re-spreads one item at a time against everyone else's
-//    load ("water-filling"), which converges to the most balanced plan
-//    overall — it minimizes Σ load²/capacity, so peaks are pushed down
-//    wherever any task has room to move.
+// 5. Everything else is leveled: each item goes on the least booked days of
+//    its window (as a % of capacity), in blocks of at least the minimum
+//    block setting (blocks.js), the earliest day winning when several are
+//    about even. Then one item at a time is re-placed against everyone
+//    else's load until nothing improves. Every move lowers Σ load²/capacity,
+//    so peaks are pushed down wherever a task has room to move. Items stay
+//    on the days they were last shown on (`previousPlan`) unless moving
+//    clearly helps. With the minimum at 0, hours are spread like liquid
+//    instead ("water-filling"): perfectly even, but in slivers.
 // 6. Crunches — date ranges where the work that must start *and* finish
 //    inside the range exceeds the capacity in it. No plan can fix those;
 //    they're reported with how many hours short they are.
@@ -27,14 +30,15 @@
 //    filling backward) gives each big task the last day it can start and
 //    still finish on time given everything else.
 
-import { dueInstant } from '../dueDate'
-import { leadInfo } from '../leadTime'
-import { taskDurationMinutes } from '../duration'
-import { passesAssignmentFilter } from '../assignment'
-import { addDays, daysBetween, dayKey, keyToDate, startOfDay } from './days'
-import { computeDayCapacities, taskHoursBetween } from './capacity'
-import { nextOccurrences, parseRecurrence } from './recurrence'
-import { resolveForecastProjectIds } from './settings'
+import { dueInstant } from '../dueDate.js'
+import { leadInfo } from '../leadTime.js'
+import { taskDurationMinutes } from '../duration.js'
+import { passesAssignmentFilter } from '../assignment.js'
+import { addDays, daysBetween, dayKey, keyToDate, startOfDay } from './days.js'
+import { computeDayCapacities, taskHoursBetween } from './capacity.js'
+import { placeAsap, placeBlocks, worthMoving } from './blocks.js'
+import { nextOccurrences, parseRecurrence } from './recurrence.js'
+import { resolveForecastProjectIds } from './settings.js'
 
 const MAX_COMPUTE_DAYS = 183
 const EPS = 1e-6
@@ -181,6 +185,7 @@ export function buildForecast({
   assignmentMode,
   currentUserId,
   now,
+  previousPlan = null,
 }) {
   const today = startOfDay(now)
   const horizonDays = settings.horizonWeeks * 7
@@ -188,6 +193,7 @@ export function buildForecast({
   const projectsById = Object.fromEntries(projects.map((p) => [p.id, p]))
   const tasksById = Object.fromEntries(tasks.map((t) => [t.id, t]))
   const factor = settings.estimateFactor
+  const minBlock = settings.minBlockMinutes / 60
   const idxOf = (key) => daysBetween(today, key)
 
   const notes = { undated: [], held: [], heldCounted: 0, unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0 }
@@ -389,6 +395,15 @@ export function buildForecast({
     .sort((a, b) => dueInstant(a.task.due) - dueInstant(b.task.due) || (b.task.priority ?? 1) - (a.task.priority ?? 1))
   for (const item of asapItems) {
     let need = item.hours
+    if (minBlock > 0) {
+      const { placed, left } = placeAsap(caps, loads, need, minBlock)
+      for (const [d, h] of placed) {
+        addAlloc(item, d, h)
+        asapLoads[d] += h
+      }
+      need = left
+    }
+    // Spread freely: no minimum, or no day has a long enough opening.
     for (let d = 0; d < computeDays && need > EPS; d++) {
       const room = caps[d] - loads[d]
       if (room <= EPS) continue
@@ -472,9 +487,30 @@ export function buildForecast({
     }
     return days
   }
-  const place = (it) => {
+  // The days an item was on when last shown, if it could still go there.
+  const lastShown = (it) => {
+    if (!previousPlan || previousPlan.minBlock !== settings.minBlockMinutes) return null
+    const entry = previousPlan.tasks[it.id]
+    if (!entry) return null
+    const total = entry.reduce((s, [, h]) => s + h, 0)
+    return Math.abs(total - it.hours) < 0.01 ? entry.map(([key, h]) => [idxOf(key), h]) : null
+  }
+  const stillFits = (placement, days, it) =>
+    placement.every(([d, h]) => days.includes(d) && caps[d] > EPS && h <= (it.dayBounds.get(d) ?? Infinity) + EPS)
+  const chooseBlocks = (it, days, current) => {
+    const best = placeBlocks(days, caps, loads, it.hours, it.dayBounds, minBlock)
+    if (current?.length && stillFits(current, days, it) && !worthMoving(current, best, caps, loads, it.sticky)) {
+      return current
+    }
+    it.sticky = false
+    return best
+  }
+  const place = (it, current) => {
     const days = windowFor(it)
-    const fill = waterFill(days, caps, loads, it.hours, it.dayBounds)
+    const fill =
+      minBlock > 0
+        ? chooseBlocks(it, days, current)
+        : waterFill(days, caps, loads, it.hours, it.dayBounds)
     if (fill.length) for (const [d, h] of fill) addAlloc(it, d, h)
     else addAlloc(it, days[days.length - 1], it.hours) // no work time at all in its window
     it.plannedFinish = Math.max(...it.alloc.keys())
@@ -490,13 +526,27 @@ export function buildForecast({
     order,
     (a, b) => a.softEnd - b.softEnd || b.softStart - a.softStart || b.hours - a.hours,
   )
-  for (const it of levelOrder) place(it)
+  if (minBlock > 0) {
+    // Start from what was last shown, so only what has to move does.
+    const rest = []
+    for (const it of levelOrder) {
+      const shown = lastShown(it)
+      if (shown && stillFits(shown, windowFor(it), it)) {
+        for (const [d, h] of shown) addAlloc(it, d, h)
+        it.plannedFinish = Math.max(...it.alloc.keys())
+        it.sticky = true
+      } else rest.push(it)
+    }
+    for (const it of rest) place(it)
+  } else {
+    for (const it of levelOrder) place(it)
+  }
   for (let sweep = 0; sweep < 80; sweep++) {
     let maxDelta = 0
     for (const it of levelOrder) {
       const before = it.alloc
       unplace(it)
-      place(it)
+      place(it, [...before])
       for (const d of new Set([...before.keys(), ...it.alloc.keys()])) {
         maxDelta = Math.max(maxDelta, Math.abs((before.get(d) ?? 0) - (it.alloc.get(d) ?? 0)))
       }
@@ -533,6 +583,12 @@ export function buildForecast({
     return { ...cd, taskHours, asapHours: asapLoads[d], busyHours, freeHours, status, allocations }
   })
 
+  // What's shown now, for the next forecast to stay close to.
+  const plan = { minBlock: settings.minBlockMinutes, tasks: {} }
+  if (minBlock > 0) {
+    for (const it of flex) plan.tasks[it.id] = [...it.alloc].map(([d, h]) => [dayKey(addDays(today, d)), h])
+  }
+
   const horizonTaskHours = days.reduce((s, d) => s + d.taskHours, 0)
   const horizonCapacity = days.reduce((s, d) => s + d.capacityHours, 0)
 
@@ -542,6 +598,7 @@ export function buildForecast({
     crunches,
     startBy,
     notes,
+    plan,
     totals: {
       taskHours: horizonTaskHours,
       capacityHours: horizonCapacity,

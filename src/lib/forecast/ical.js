@@ -9,7 +9,7 @@
 // work time: TRANSP (Busy/Free) and, when your address can be matched to
 // an ATTENDEE, your response (declined / tentative / accepted).
 
-import { normalizeZone, wallToInstant } from './timezone'
+import { normalizeZone, wallToInstant } from './timezone.js'
 
 // ---- Civil (wall-calendar) dates: { y, m (1-12), d } ----------------------
 

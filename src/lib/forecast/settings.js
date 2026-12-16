@@ -45,6 +45,9 @@ export const DEFAULT_FORECAST_SETTINGS = {
   defaultDurationMinutes: 30,
   // Multiplies every estimate (1.25 = "things take 25% longer than I think").
   estimateFactor: 1,
+  // The smallest piece a task may be split into across days. Shorter tasks
+  // keep their own length; they just aren't split. 0 = split freely.
+  minBlockMinutes: 20,
   // Day colors: yellow when free time drops below the first, red below the
   // second (0 = overbooked).
   yellowFreeHours: 2,
@@ -99,6 +102,7 @@ export function normalizeForecastSettings(raw) {
     projects: normalizeSelection(raw.projects ?? raw.projectIds),
     defaultDurationMinutes: clampNumber(raw.defaultDurationMinutes, 0, 24 * 60, d.defaultDurationMinutes),
     estimateFactor: clampNumber(raw.estimateFactor, 0.1, 5, d.estimateFactor),
+    minBlockMinutes: clampNumber(raw.minBlockMinutes, 0, 240, d.minBlockMinutes),
     yellowFreeHours,
     redFreeHours: Math.min(yellowFreeHours, clampNumber(raw.redFreeHours, -24, 24, d.redFreeHours)),
     startByMinHours: clampNumber(raw.startByMinHours, 0, 100, d.startByMinHours),
