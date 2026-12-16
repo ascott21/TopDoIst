@@ -170,3 +170,19 @@ test('a damaged saved plan is ignored', () => {
     tasks: { a: [['2026-12-16', 0.5]] },
   })
 })
+
+test('the minimum block never changes how much work is due, only what is planned early', () => {
+  const tasks = [
+    task('overdue', 45, '2026-12-11'),
+    task('soon', 200, '2026-12-22'),
+    task('later', 600, '2027-01-20'),
+    task('weekly', 50, '2026-12-18', { due: { date: '2026-12-18', string: 'every friday', is_recurring: true } }),
+  ]
+  for (const minBlockMinutes of [0, 20, 60, 120]) {
+    const { totals } = forecast(tasks, { settings: { minBlockMinutes } })
+    // 4 Fridays in the 4 weeks: Dec 18, 25, Jan 1, 8.
+    assert.equal(Math.round(totals.dueHours * 60), 45 + 200 + 4 * 50)
+    assert.ok(totals.aheadHours > 0)
+    assert.ok(Math.abs(totals.dueHours + totals.aheadHours - totals.taskHours) < 1e-6)
+  }
+})

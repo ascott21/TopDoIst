@@ -458,6 +458,11 @@ where leveling put each task, so the minimum block barely touches them.
 
 ### What it shows
 
+- **Headline**: hours of task work due in the weeks shown (overdue
+  included), with any early work on tasks due later listed separately. Only
+  the second depends on how work is planned, so settings like the minimum
+  time block can move it but not the first. Together they're the weeks'
+  Tasks totals.
 - **Each day**: a bar of the work day (meetings, short gaps, reserved,
   task load, free) and three numbers that add up to the work day:
   **Busy** (meetings + reserved time + gaps too short to use), **Tasks**

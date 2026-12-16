@@ -257,8 +257,13 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
 
       <div className="fc-summary">
         <div className="fc-stat">
-          <span className="fc-stat-value">{formatHours(totals.taskHours)}</span>
-          <span className="fc-stat-label">of task work</span>
+          <span className="fc-stat-value">{formatHours(totals.dueHours)}</span>
+          <span className="fc-stat-label">of task work due</span>
+          {totals.aheadHours > 0.05 && (
+            <span className="fc-stat-label" title="Planned in these weeks for tasks due after them">
+              + {formatHours(totals.aheadHours)} on later tasks
+            </span>
+          )}
         </div>
         <div className="fc-stat">
           <span className="fc-stat-value">{formatHours(totals.capacityHours)}</span>

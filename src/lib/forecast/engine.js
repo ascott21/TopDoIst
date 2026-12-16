@@ -591,6 +591,16 @@ export function buildForecast({
 
   const horizonTaskHours = days.reduce((s, d) => s + d.taskHours, 0)
   const horizonCapacity = days.reduce((s, d) => s + d.capacityHours, 0)
+  // The headline: work due inside the horizon (overdue included), which
+  // doesn't depend on how it's planned — and, separately, how much of the
+  // work due later is planned early, which does (block length, say, moves
+  // pieces of it across the end of the horizon).
+  let dueHours = 0
+  let aheadHours = 0
+  for (const it of items) {
+    if (it.isAsap || idxOf(it.dueKey) < horizonDays) dueHours += it.hours
+    else for (const [d, h] of it.alloc) if (d < horizonDays) aheadHours += h
+  }
 
   return {
     days,
@@ -601,6 +611,8 @@ export function buildForecast({
     plan,
     totals: {
       taskHours: horizonTaskHours,
+      dueHours,
+      aheadHours,
       capacityHours: horizonCapacity,
       redDays: days.filter((d) => d.status === 'red').length,
       yellowDays: days.filter((d) => d.status === 'yellow').length,
