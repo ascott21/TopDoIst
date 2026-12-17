@@ -133,7 +133,7 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
                   <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />
                 </span>
                 <span className="fc-alloc-meta">
-                  {item.isAsap ? (
+                  {item.isAsap && !item.rolledOver ? (
                     <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
                   ) : (
                     <span>due {dueLabel(item, todayKey)}</span>

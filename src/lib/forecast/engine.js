@@ -12,7 +12,10 @@
 //    on keeps room for the buffer too. What's reported splits the two:
 //    tasks at their own length (`taskHours`), buffer per day.
 // 3. Overdue items are placed first, as soon as possible: today's free time,
-//    then tomorrow's, until they're done.
+//    then tomorrow's, until they're done. Once today's work day is over,
+//    whatever still had to be done today joins them (after the overdue
+//    ones), so it moves to the next work day instead of overbooking a day
+//    with no time left.
 // 4. Dependencies ("Blocked by:" links) — a blocked task can't start before
 //    its blocker's planned finish. A chain is balanced as a whole: the
 //    chain's combined window is split between its tasks in proportion to
@@ -269,6 +272,7 @@ export function buildForecast({
   // Capacity.
   const capacityDays = computeDayCapacities({ firstDay: today, dayCount: computeDays, now, occurrences, settings })
   const caps = capacityDays.map((d) => d.capacityHours)
+  const workDayOver = capacityDays[0].isPast
 
   // Build work items.
   const items = []
@@ -293,7 +297,7 @@ export function buildForecast({
         release = n === 0 ? opens : new Date(Math.max(opens.getTime(), release.getTime()))
       }
       prevKey = key
-      const isAsap = n === 0 && dueInstant(task.due) < now
+      let isAsap = n === 0 && dueInstant(task.due) < now
       let releaseIdx = Math.max(0, daysBetween(today, release))
       let deadlineIdx = idxOf(key)
       if (releaseIdx > lastIdx) return
@@ -325,6 +329,9 @@ export function buildForecast({
         }
       }
       if (!isAsap && deadlineIdx < releaseIdx) deadlineIdx = releaseIdx
+      // Needed today, but today's work day is over: next work day, first thing.
+      const rolledOver = !isAsap && workDayOver && deadlineIdx === 0
+      if (rolledOver) isAsap = true
       // On hold: assume it frees up for its last few work days before due.
       if (held && !isAsap && n === 0) {
         let counted = 0
@@ -349,6 +356,7 @@ export function buildForecast({
         taskHours: itemHours / withBuffer,
         usedDefault,
         isAsap,
+        rolledOver, // placed like overdue work, but not actually overdue
         release: releaseIdx,
         deadline: isAsap ? 0 : deadlineIdx,
         preds: [],
@@ -394,10 +402,10 @@ export function buildForecast({
     loads[d] += h
   }
 
-  // Overdue: as soon as possible, oldest due first.
+  // Overdue (and rolled over from today): as soon as possible, oldest due first.
   const asapItems = items
     .filter((it) => it.isAsap)
-    .sort((a, b) => dueInstant(a.task.due) - dueInstant(b.task.due) || (b.task.priority ?? 1) - (a.task.priority ?? 1))
+    .sort((a, b) => dueInstant(a.due) - dueInstant(b.due) || (b.task.priority ?? 1) - (a.task.priority ?? 1))
   for (const item of asapItems) {
     let need = item.hours
     if (minBlock > 0) {
@@ -627,7 +635,7 @@ export function buildForecast({
       capacityHours: horizonCapacity,
       redDays: days.filter((d) => d.status === 'red').length,
       yellowDays: days.filter((d) => d.status === 'yellow').length,
-      overdueHours: asapItems.reduce((s, it) => s + it.taskHours, 0),
+      overdueHours: asapItems.reduce((s, it) => s + (it.rolledOver ? 0 : it.taskHours), 0),
     },
     todayKey: dayKey(today),
     horizonEndKey: dayKey(addDays(today, horizonDays - 1)),
