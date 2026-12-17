@@ -278,15 +278,19 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
           />
           <span className="weight-hint">For tasks with no duration in Todoist. Separate from the ranking default.</span>
           <NumberField
-            label="Estimate factor"
-            value={settings.estimateFactor}
-            min={0.1}
-            max={5}
-            step={0.05}
-            suffix="×"
-            onCommit={(estimateFactor) => set({ estimateFactor })}
+            label="Buffer for unplanned work"
+            value={settings.bufferPercent}
+            min={0}
+            max={400}
+            step={5}
+            suffix="%"
+            onCommit={(bufferPercent) => set({ bufferPercent })}
           />
-          <span className="weight-hint">Multiplies every estimate — 1.25 if things usually take a quarter longer than planned.</span>
+          <span className="weight-hint">
+            {settings.bufferPercent > 0
+              ? `Every 2h of planned tasks keeps another ${formatMinutes(Math.round(1.2 * settings.bufferPercent))} free for work that turns up. Shown on its own; tasks keep their own length.`
+              : 'Off. At 25%, every 2h of planned tasks would keep another 30m free for work that turns up.'}
+          </span>
           <NumberField
             label="Minimum time block"
             value={settings.minBlockMinutes}
@@ -298,7 +302,7 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
           />
           <span className="weight-hint">
             {settings.minBlockMinutes > 0
-              ? `Tasks aren't split into pieces shorter than this, so any task under ${formatMinutes(2 * settings.minBlockMinutes)} (after the estimate factor) stays on one day. Shorter tasks still count at their own length.`
+              ? `Tasks aren't split into pieces shorter than this, so any task under ${formatMinutes(2 * settings.minBlockMinutes)} stays on one day. Shorter tasks still count at their own length.`
               : 'Off: tasks are spread as evenly as possible, however small the pieces.'}
           </span>
           <NumberField

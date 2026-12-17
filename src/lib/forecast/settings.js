@@ -43,8 +43,10 @@ export const DEFAULT_FORECAST_SETTINGS = {
   projects: null,
   // Minutes assumed for a task with no duration in Todoist.
   defaultDurationMinutes: 30,
-  // Multiplies every estimate (1.25 = "things take 25% longer than I think").
-  estimateFactor: 1,
+  // Room kept for unplanned work, as a % of each day's planned tasks (25 =
+  // "2h of tasks usually comes with another 30 min"). Takes up task time but
+  // never changes a task's own length.
+  bufferPercent: 0,
   // The smallest piece a task may be split into across days. Shorter tasks
   // keep their own length; they just aren't split. 0 = split freely.
   minBlockMinutes: 20,
@@ -63,6 +65,11 @@ export const DEFAULT_FORECAST_SETTINGS = {
 function clampNumber(value, min, max, fallback) {
   const n = Number(value)
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+
+function bufferFromFactor(factor) {
+  const n = Number(factor)
+  return Number.isFinite(n) && n > 1 ? Math.round((n - 1) * 1000) / 10 : undefined
 }
 
 function validClock(value, fallback) {
@@ -101,7 +108,8 @@ export function normalizeForecastSettings(raw) {
     // `projectIds` is the older format: a plain list of ids.
     projects: normalizeSelection(raw.projects ?? raw.projectIds),
     defaultDurationMinutes: clampNumber(raw.defaultDurationMinutes, 0, 24 * 60, d.defaultDurationMinutes),
-    estimateFactor: clampNumber(raw.estimateFactor, 0.1, 5, d.estimateFactor),
+    // `estimateFactor` is the older format: a multiplier (1.25 = 25%).
+    bufferPercent: clampNumber(raw.bufferPercent ?? bufferFromFactor(raw.estimateFactor), 0, 400, d.bufferPercent),
     minBlockMinutes: clampNumber(raw.minBlockMinutes, 0, 240, d.minBlockMinutes),
     yellowFreeHours,
     redFreeHours: Math.min(yellowFreeHours, clampNumber(raw.redFreeHours, -24, 24, d.redFreeHours)),

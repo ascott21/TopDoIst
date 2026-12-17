@@ -392,8 +392,7 @@ themselves after your address, so it's often found automatically).
 
 Tasks in the forecast's projects (by default a project named **Work** and
 everything nested under it) each need their Todoist **duration**, or the
-forecast's default (30 min) when they have none, times the **estimate
-factor** (default 1). Each task can only be worked between its start and
+forecast's default (30 min) when they have none. Each task can only be worked between its start and
 its due date:
 
 - **Start**: its lead-time label (`Lead3` etc., same labels and settings as
@@ -438,8 +437,7 @@ wherever any task has room to move).
 
 - **Minimum time block** (default 20 min): a task is never split into pieces
   shorter than this. So anything under twice the minimum stays whole on one
-  day — with the default, a 30-minute task does even at a 1.25 estimate
-  factor — and longer ones can split. It only limits splitting: a 5-minute
+  day — with the default, a 30-minute task does — and longer ones can split. It only limits splitting: a 5-minute
   task still counts as 5 minutes. (A task too long for any single day in its
   window is split anyway.) Overdue work follows the same rule. Set it to 0 to
   spread tasks like liquid: perfectly even days, but made of slivers.
@@ -456,21 +454,33 @@ wherever any task has room to move).
 Crunches and Start by are worked out from hours and due dates, not from
 where leveling put each task, so the minimum block barely touches them.
 
+#### Buffer for unplanned work
+
+The **buffer** (Forecast settings → Tasks, default 0%) keeps room for work
+that isn't on the list yet: at 25%, every 2h of planned tasks takes another
+30 min of that day's task time. It's a property of the day, not of any task,
+so it's shown on its own everywhere and tasks always show their own length.
+It does count toward free time, the day colors, Crunches and Start by, and
+planning leaves room for it on each day. (It replaces the older *estimate
+factor*; a saved factor of 1.25 becomes a 25% buffer.)
+
 ### What it shows
 
 - **Headline**: hours of task work due in the weeks shown (overdue
   included), with any early work on tasks due later listed separately. Only
   the second depends on how work is planned, so settings like the minimum
   time block can move it but not the first. Together they're the weeks'
-  Tasks totals.
+  Tasks totals. With a buffer, its total is listed below them.
 - **Each day**: a bar of the work day (meetings, short gaps, reserved,
-  task load, free) and three numbers that add up to the work day:
+  tasks, buffer, free) and the numbers that add up to the work day:
   **Busy** (meetings + reserved time + gaps too short to use), **Tasks**
-  (planned task work) and **Free** (task time left over — negative when
+  (planned task work), **Buffer** (when there is one; a lighter shade of
+  the task color in the bar) and **Free** (task time left over — negative when
   the day is overbooked). Free turns yellow under 2 hours and red under 0
-  (both adjustable). Week headers show the same three totals. Click a day
+  (both adjustable). Week headers show the same totals. Click a day
   to see which tasks are claiming its time and which events count (ignored
-  events are struck through with the reason).
+  events are struck through with the reason). Today's list drops each event
+  once it's over.
 - **Crunches**: date ranges where the work that has to start *and* finish
   inside the range is more than the task time in it — or a single task
   that can't fit its own window (usually a mid-day due time). No amount of
@@ -483,7 +493,7 @@ where leveling put each task, so the minimum block barely touches them.
 
 Crunches, Start by and each week are collapsible, like the Tasks view's
 sections (everything starts open; remembered in this browser). A
-collapsed week keeps its Busy / Tasks / Free totals in view, plus a count
+collapsed week keeps its totals in view, plus a count
 of red and yellow days.
 
 ### Calendar connection
@@ -511,7 +521,7 @@ occurrences that were moved or cancelled.
 
 The gear opens Forecast settings while the Forecast is showing: calendar
 address and your email, task-time keyword, work hours per weekday, the
-minimum usable gap, reserved time, default duration, estimate factor,
+minimum usable gap, reserved time, default duration, buffer,
 minimum time block, "start by" threshold, whether on-hold tasks count (and for how many work
 days), how many weeks to look ahead (default 4), the
 yellow/red free-time thresholds, and which projects count. Lead-time labels, hold

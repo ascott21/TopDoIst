@@ -65,7 +65,7 @@ function TaskLink({ task, openInDesktopApp }) {
 }
 
 // The day's work window as one bar: meetings, short gaps, reserved time,
-// then task load against what's left. Anything past capacity is shown as
+// then tasks and their buffer against what's left. Anything past capacity is shown as
 // an overflow note rather than stretching the bar.
 function DayBar({ day }) {
   // Scaled to the whole work day, so today's bar lines up with the others;
@@ -74,13 +74,15 @@ function DayBar({ day }) {
   if (total <= 0) return <div className="fc-bar fc-bar-empty" aria-hidden="true" />
   const capacity = day.capacityHours
   const placed = Math.min(day.taskHours, capacity)
+  const buffer = Math.min(day.bufferHours, capacity - placed)
   const segments = [
     ['past', day.elapsedMinutes / 60],
     ['meetings', day.meetingMinutes / 60],
     ['gaps', day.gapMinutes / 60],
     ['reserved', day.reservedMinutes / 60],
     [`tasks fc-${day.status}`, placed],
-    ['free', Math.max(0, capacity - placed)],
+    [`buffer fc-${day.status}`, buffer],
+    ['free', Math.max(0, capacity - placed - buffer)],
   ]
   return (
     <div className="fc-bar" aria-hidden="true">
@@ -136,7 +138,7 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
                   ) : (
                     <span>due {dueLabel(item, todayKey)}</span>
                   )}
-                  <span>{formatHours(item.hours)} total</span>
+                  <span>{formatHours(item.taskHours)} total</span>
                   {item.held && <span className="fc-tag">on hold</span>}
                   {item.occurrence > 0 && <span className="fc-tag">repeat</span>}
                   {item.usedDefault && <span className="fc-tag">default estimate</span>}
@@ -150,6 +152,12 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
               </span>
             </li>
           ))}
+          {day.bufferHours > 0.004 && (
+            <li className="fc-alloc fc-alloc-buffer">
+              <span className="fc-alloc-hours">{formatHours(day.bufferHours)}</span>
+              <span className="fc-alloc-body">Buffer for unplanned work</span>
+            </li>
+          )}
         </ul>
       )}
 
@@ -168,7 +176,7 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
   )
 }
 
-function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp }) {
+function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer }) {
   const noTaskTime = day.capacityHours <= 0.01 && day.taskHours <= 0.05
   return (
     <li className={`fc-day fc-day-${day.status}`}>
@@ -185,6 +193,11 @@ function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp }) {
             <span className="fc-num" title="Planned task work">
               {formatHours(day.taskHours)}
             </span>
+            {showBuffer && (
+              <span className="fc-num fc-muted" title="Room kept for unplanned work">
+                {formatHours(day.bufferHours)}
+              </span>
+            )}
             <span className={`fc-num fc-free fc-free-${day.status}`} title="Task time left over">
               {formatSignedHours(day.freeHours)}
             </span>
@@ -230,6 +243,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
     })
 
   const { days, totals, crunches, startBy, notes, todayKey } = forecast
+  const showBuffer = settings.bufferPercent > 0
   // Non-work days with nothing on them would just be noise.
   const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
   const weeks = groupWeeks(shown)
@@ -252,7 +266,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
   const idxKey = (i) => days[i]?.key ?? dayKey(addDays(keyToDate(todayKey), i))
 
   return (
-    <div className="forecast">
+    <div className={`forecast${showBuffer ? ' has-buffer' : ''}`}>
       <CalendarStatus calendarState={calendarState} settings={settings} onOpenSettings={onOpenSettings} />
 
       <div className="fc-summary">
@@ -262,6 +276,11 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
           {totals.aheadHours > 0.05 && (
             <span className="fc-stat-label" title="Planned in these weeks for tasks due after them">
               + {formatHours(totals.aheadHours)} on later tasks
+            </span>
+          )}
+          {totals.bufferHours > 0.05 && (
+            <span className="fc-stat-label" title={`Room kept for unplanned work: ${settings.bufferPercent}% of planned tasks`}>
+              + {formatHours(totals.bufferHours)} buffer
             </span>
           )}
         </div>
@@ -302,18 +321,19 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                   <li key={`${c.start}-${c.end}`}>
                     <strong>{rangeLabel(idxKey(c.start), idxKey(c.end))}</strong>:{' '}
                     {c.capacity < 0.05 ? (
-                      <>{formatHours(c.demand)} of work and no task time (check its lead time or your time off)</>
+                      <>{formatHours(c.taskHours)} of work and no task time (check its lead time or your time off)</>
                     ) : (
                       <>
-                        {formatHours(c.short)} short — {formatHours(c.demand)} of work, {formatHours(c.capacity)} of
-                        task time
+                        {formatHours(c.short)} short — {formatHours(c.taskHours)} of work
+                        {c.bufferHours > 0.004 && <> + {formatHours(c.bufferHours)} buffer</>},{' '}
+                        {formatHours(c.capacity)} of task time
                       </>
                     )}
                     <span className="fc-list-sub">
                       {[...c.items]
                         .sort((a, b) => b.hours - a.hours)
                         .slice(0, 4)
-                        .map((it) => `${it.task.content} (${formatHours(it.hours)})`)
+                        .map((it) => `${it.task.content} (${formatHours(it.taskHours)})`)
                         .join(' · ')}
                       {c.items.length > 4 && ` · +${c.items.length - 4} more`}
                     </span>
@@ -350,7 +370,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                     </strong>{' '}
                     <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
                     <span className="fc-muted">
-                      {formatHours(item.hours)} · due {dueLabel(item, todayKey)}
+                      {formatHours(item.taskHours)} · due {dueLabel(item, todayKey)}
                       {item.held && ' · on hold'}
                     </span>
                   </li>
@@ -396,6 +416,12 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                 <span className="fc-col-label">Tasks</span>
                 {formatHours(sum('taskHours'))}
               </span>
+              {showBuffer && (
+                <span className="fc-num" title="Room kept for unplanned work this week">
+                  <span className="fc-col-label">Buffer</span>
+                  {formatHours(sum('bufferHours'))}
+                </span>
+              )}
               <span className="fc-num" title="Task time left over this week">
                 <span className="fc-col-label">Free</span>
                 {formatSignedHours(sum('freeHours'))}
@@ -411,6 +437,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                     expanded={expanded.has(day.key)}
                     onToggle={() => toggle(day.key)}
                     openInDesktopApp={openInDesktopApp}
+                    showBuffer={showBuffer}
                   />
                 ))}
               </ul>
@@ -419,7 +446,7 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
         )
       })}
 
-      <Legend />
+      <Legend showBuffer={showBuffer} />
       <Notes notes={notes} settings={settings} />
     </div>
   )
@@ -458,7 +485,7 @@ function CalendarStatus({ calendarState, settings, onOpenSettings }) {
   )
 }
 
-function Legend() {
+function Legend({ showBuffer }) {
   return (
     <div className="fc-legend" aria-hidden="true">
       <span>
@@ -478,6 +505,12 @@ function Legend() {
         <i className="fc-seg-tasks fc-ok" />
         Tasks
       </span>
+      {showBuffer && (
+        <span>
+          <i className="fc-seg-buffer fc-ok" />
+          Buffer
+        </span>
+      )}
       <span>
         <i className="fc-seg-free" />
         Free
@@ -508,7 +541,6 @@ function Notes({ notes, settings }) {
       </>,
     )
   }
-  if (settings.estimateFactor !== 1) lines.push(<>Estimates are multiplied by {settings.estimateFactor}.</>)
   if (notes.heldCounted) {
     lines.push(
       <>
