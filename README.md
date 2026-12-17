@@ -440,6 +440,10 @@ its due date:
   forecast, and only their next occurrence counts.
 - **Overdue** tasks go first, as soon as possible: today's free time, then
   tomorrow's, until they're done.
+- **After hours**: once today's work day is over, tasks still due today move
+  to the next work day (right after anything overdue), and on to the day
+  after if that one is full. They still read "due today", and their due date
+  in Todoist doesn't change.
 - **Dependencies** (`Blocked by:` links in the description, as written by the
   dependency automation): a blocked task starts no earlier than its
   blocker's planned finish. A chain is balanced as a whole — the chain's

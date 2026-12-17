@@ -253,3 +253,61 @@ test("today's list drops events once they're over", () => {
   assert.deepEqual(listed(15)[0], ['all-day'])
   assert.deepEqual(listed(15)[1], ['15-9'])
 })
+
+// ---- After the work day ends (5:30pm) --------------------------------------
+
+const at = (day, h, m = 0) => new Date(2026, 11, day, h, m)
+
+test('tasks due today stay on today until the work day ends', () => {
+  const result = forecast([task('a', 30, '2026-12-14')], { now: at(14, 16) })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-14': 30 })
+})
+
+test('once the work day is over, tasks due today move to the next day', () => {
+  for (const minBlockMinutes of [20, 0]) {
+    const tasks = [task('a', 30, '2026-12-14'), task('evening', 60, '2026-12-14T21:00:00')]
+    const result = forecast(tasks, { now: at(14, 17, 30), settings: { minBlockMinutes } })
+    assert.deepEqual(daysOf(result, 'a'), { '2026-12-15': 30 })
+    assert.deepEqual(daysOf(result, 'evening'), { '2026-12-15': 60 })
+    assert.equal(result.days[0].taskHours, 0)
+    assert.equal(result.days[0].status, 'off')
+    assert.deepEqual(result.crunches, [])
+  }
+})
+
+test("tasks moved from today aren't counted as overdue, and go after what is", () => {
+  const tasks = [task('today', 300, '2026-12-14'), task('late', 300, '2026-12-11')]
+  const result = forecast(tasks, { now: at(14, 20) })
+  assert.deepEqual(daysOf(result, 'late'), { '2026-12-15': 300 })
+  assert.deepEqual(daysOf(result, 'today'), { '2026-12-15': 195, '2026-12-16': 105 })
+  assert.equal(result.totals.overdueHours, 5)
+  assert.equal(result.totals.dueHours, 10)
+})
+
+test("Friday evening moves today's tasks to Monday", () => {
+  const result = forecast([task('a', 30, '2026-12-18')], { now: at(18, 18) })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-21': 30 })
+})
+
+test('a task due first thing tomorrow moves to tomorrow too', () => {
+  const result = forecast([task('agenda', 30, '2026-12-15T08:00:00')], { now: at(14, 18) })
+  assert.deepEqual(daysOf(result, 'agenda'), { '2026-12-15': 30 })
+})
+
+test("a repeat that's due today moves even when an earlier one is overdue", () => {
+  const due = { date: '2026-12-11', string: 'every weekday', is_recurring: true }
+  const result = forecast([task('daily', 30, '2026-12-11', { due })], { now: at(14, 18) })
+  assert.equal(result.days[0].taskHours, 0)
+  // Friday's (overdue), Monday's (moved) and Tuesday's own.
+  assert.equal(Math.round(result.days[1].taskHours * 60), 90)
+})
+
+test('a task blocked by one moved from today waits for it', () => {
+  const tasks = [
+    task('blocker', 480, '2026-12-14'),
+    task('next', 30, '2026-12-18', { description: 'Blocked by: [b](https://app.todoist.com/app/task/b-blocker)' }),
+  ]
+  const result = forecast(tasks, { now: at(14, 18) })
+  assert.deepEqual(daysOf(result, 'blocker'), { '2026-12-15': 480 })
+  assert.ok(Object.keys(daysOf(result, 'next')).every((d) => d >= '2026-12-15'))
+})
