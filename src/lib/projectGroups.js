@@ -5,8 +5,8 @@
 // projectSelection.js).
 //
 // The groups and the active choice are stored separately on purpose: the
-// groups are meant to be the same everywhere (they'll sync once settings
-// do), while which one is showing belongs to the device.
+// groups sync between devices, while which one is showing belongs to the
+// device.
 import { normalizeSelection } from './projectSelection.js'
 
 const GROUPS_KEY = 'topdoist:projectGroups'

@@ -41,6 +41,7 @@ function ResetButton({ onClick }) {
 export default function SettingsPanel({
   open,
   onClose,
+  syncStatus,
   weights,
   onWeightsChange,
   onResetWeights,
@@ -111,6 +112,8 @@ export default function SettingsPanel({
             ✕
           </button>
         </div>
+
+        {syncStatus}
 
         <datalist id="topdoist-label-suggestions">
           {labelSuggestions.map((l) => (

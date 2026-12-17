@@ -22,6 +22,7 @@ import {
   storeToken,
   updateTaskLabels,
 } from './api/todoist'
+import { cachedSessionAuth, endSession, SIGN_IN_URL, SignedOutError, startSession, takeSignInResult, tokenAuth } from './api/session'
 import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES, rankTasks } from './lib/scoring'
 import {
   DEFAULT_HOLD_LABELS,
@@ -44,7 +45,10 @@ import {
   saveProjectGroups,
 } from './lib/projectGroups'
 import { selectedIds } from './lib/projectSelection'
-import TokenGate from './components/TokenGate'
+import { forgetSync, useSettingsSync } from './lib/useSettingsSync'
+import SignIn from './components/SignIn'
+import SyncChoice from './components/SyncChoice'
+import SyncStatus from './components/SyncStatus'
 import SettingsPanel from './components/SettingsPanel'
 import ProjectSwitcher from './components/ProjectSwitcher'
 import TaskTable from './components/TaskTable'
@@ -136,6 +140,18 @@ function suppressNextClick() {
   const timer = setTimeout(cleanup, 400)
 }
 
+// Read once, before the first render. Having just signed in, a pasted token
+// from before is no longer needed.
+const signInResult = takeSignInResult()
+if (signInResult?.ok) clearStoredToken()
+
+// What this browser already has. If nothing, the server may still know it
+// from its cookie (see checkSession).
+function initialAuth() {
+  const pasted = getStoredToken()
+  return pasted ? tokenAuth(pasted) : cachedSessionAuth()
+}
+
 function loadUpNextOrder() {
   try {
     return JSON.parse(localStorage.getItem(UP_NEXT_ORDER_KEY)) ?? []
@@ -158,8 +174,8 @@ function saveUpNextOrder(ids) {
 // with no task_id, hence the filter). That's one extra request per
 // project, so this only runs on a full (non-silent) load, never on the
 // 15s background poll — see the note where it's called.
-async function fetchTaskIdsWithComments(activeToken, projectList) {
-  const results = await Promise.allSettled(projectList.map((p) => fetchCommentsForProject(activeToken, p.id)))
+async function fetchTaskIdsWithComments(auth, projectList) {
+  const results = await Promise.allSettled(projectList.map((p) => fetchCommentsForProject(auth, p.id)))
   const ids = new Set()
   for (const result of results) {
     if (result.status !== 'fulfilled') continue
@@ -279,7 +295,11 @@ function taskMatchesSearch(task, query, { projectsById, sectionsById } = {}) {
 }
 
 export default function App() {
-  const [token, setToken] = useState(() => getStoredToken())
+  // How we're getting into Todoist (see src/api/session.js), or null when
+  // signed out.
+  const [auth, setAuth] = useState(initialAuth)
+  const [checkingSession, setCheckingSession] = useState(auth === null)
+  const [canRetrySession, setCanRetrySession] = useState(false)
   const [tasks, setTasks] = useState([])
   const [projects, setProjects] = useState([])
   const [sections, setSections] = useState([])
@@ -310,7 +330,7 @@ export default function App() {
   const [forecastSettings, setForecastSettings] = useState(loadForecastSettings)
   const [forecastSettingsOpen, setForecastSettingsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(signInResult?.message ?? '')
   const [upNextOrder, setUpNextOrder] = useState(loadUpNextOrder)
   const [activeDragId, setActiveDragId] = useState(null)
   // Tasks currently being marked complete: shown checked immediately, only
@@ -446,7 +466,7 @@ export default function App() {
   // Refresh button is still there if something's actually wrong.
   //
   // Returns whether the fetched data was applied.
-  async function loadFromTodoist(activeToken, { silent = false } = {}) {
+  async function loadFromTodoist(activeAuth, { silent = false } = {}) {
     const changeCountAtStart = localChangeCountRef.current
     const isStale = () => localChangeCountRef.current !== changeCountAtStart || isBusy()
 
@@ -456,11 +476,11 @@ export default function App() {
     }
     try {
       const [taskData, projectData, sectionData, labelData, user] = await Promise.all([
-        fetchActiveTasks(activeToken),
-        fetchProjects(activeToken),
-        fetchSections(activeToken),
-        fetchLabels(activeToken),
-        fetchCurrentUser(activeToken),
+        fetchActiveTasks(activeAuth),
+        fetchProjects(activeAuth),
+        fetchSections(activeAuth),
+        fetchLabels(activeAuth),
+        fetchCurrentUser(activeAuth),
       ])
       if (isStale()) return false
 
@@ -475,7 +495,7 @@ export default function App() {
       // don't block the rest of the UI on it: let the task list render
       // immediately and the comment icons fill in a moment later.
       if (!silent) {
-        fetchTaskIdsWithComments(activeToken, projectData)
+        fetchTaskIdsWithComments(activeAuth, projectData)
           .then(setTaskIdsWithComments)
           .catch(() => {
             // Comment presence is a supplementary indicator, not core
@@ -485,26 +505,110 @@ export default function App() {
       }
       return true
     } catch (err) {
-      if (!silent && !isStale()) setError(err.message || 'Something went wrong loading your tasks.')
+      if (err instanceof SignedOutError) handleSignedOut(err.message)
+      else if (!silent && !isStale()) setError(err.message || 'Something went wrong loading your tasks.')
       return false
     } finally {
       if (!silent) setLoading(false)
     }
   }
 
+  // Whichever sign-in the tasks were last loaded for.
+  const loadedAuthRef = useRef(null)
+
   // The token is only saved once Todoist has accepted it, so a typo never
   // gets stored.
   async function handleSubmitToken(newToken) {
-    if (await loadFromTodoist(newToken)) {
+    const newAuth = tokenAuth(newToken)
+    if (await loadFromTodoist(newAuth)) {
       storeToken(newToken)
-      setToken(newToken)
+      loadedAuthRef.current = newAuth
+      setAuth(newAuth)
+    }
+  }
+
+  // Asks the server whether this browser is signed in.
+  async function checkSession() {
+    setCheckingSession(true)
+    setCanRetrySession(false)
+    try {
+      const session = await startSession()
+      setError('')
+      setAuth(session)
+    } catch (err) {
+      // Not being signed in is the normal answer on a new device.
+      if (!(err instanceof SignedOutError)) {
+        setCanRetrySession(true)
+        setError((prev) => prev || err.message)
+      }
+    } finally {
+      setCheckingSession(false)
     }
   }
 
   useEffect(() => {
-    if (token) loadFromTodoist(token)
+    if (!auth) checkSession()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!auth || loadedAuthRef.current === auth) return
+    loadedAuthRef.current = auth
+    loadFromTodoist(auth)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth])
+
+  // The settings that follow you between devices. What each is and how it's
+  // validated is in src/lib/syncedSettings.js.
+  const syncedValues = useMemo(() => {
+    const { icalUrl, ...forecastRest } = forecastSettings
+    return {
+      weights,
+      defaultDurationMinutes,
+      leadTimes,
+      holdLabels,
+      assignmentMode,
+      hideSubtasks,
+      projectGroups,
+      upNextOrder,
+      forecast: forecastRest,
+      calendarUrl: icalUrl,
+    }
+  }, [
+    weights,
+    defaultDurationMinutes,
+    leadTimes,
+    holdLabels,
+    assignmentMode,
+    hideSubtasks,
+    projectGroups,
+    upNextOrder,
+    forecastSettings,
+  ])
+
+  function applySyncedValues(changes) {
+    const setters = {
+      weights: setWeights,
+      defaultDurationMinutes: setDefaultDurationMinutes,
+      leadTimes: setLeadTimes,
+      holdLabels: setHoldLabels,
+      assignmentMode: setAssignmentMode,
+      hideSubtasks: setHideSubtasks,
+      projectGroups: setProjectGroups,
+      upNextOrder: setUpNextOrder,
+      forecast: (value) => setForecastSettings((prev) => ({ ...value, icalUrl: prev.icalUrl })),
+      calendarUrl: (value) => setForecastSettings((prev) => ({ ...prev, icalUrl: value })),
+    }
+    for (const [field, value] of Object.entries(changes)) setters[field](value)
+  }
+
+  const sync = useSettingsSync({
+    userId: auth?.user?.id ?? null,
+    values: syncedValues,
+    onApply: applySyncedValues,
+    isBusy,
+    onSignedOut: () => handleSignedOut("You've been signed out. Sign in again to carry on."),
+  })
 
   // Live updates: quietly re-fetch every 15s so a task added or changed
   // from another device (the Todoist app on your phone, say) shows up
@@ -514,11 +618,11 @@ export default function App() {
   // the moment the tab is switched back to instead of waiting out the
   // rest of the interval.
   useEffect(() => {
-    if (!token) return
+    if (!auth) return
 
     function poll() {
       if (document.visibilityState === 'hidden' || isBusy()) return
-      loadFromTodoist(token, { silent: true })
+      loadFromTodoist(auth, { silent: true })
     }
 
     const intervalId = setInterval(poll, POLL_INTERVAL_MS)
@@ -528,7 +632,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', poll)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
+  }, [auth])
 
   const projectsById = useMemo(() => Object.fromEntries(projects.map((p) => [p.id, p])), [projects])
   const sectionsById = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, s])), [sections])
@@ -653,7 +757,7 @@ export default function App() {
   // The workload forecast. The calendar is only fetched while the Forecast
   // is open; events are expanded once per day (or when the feed or your
   // address changes), the forecast itself whenever tasks or settings change.
-  const calendarFeed = useCalendarFeed(forecastSettings.icalUrl, view === 'forecast' && !!token)
+  const calendarFeed = useCalendarFeed(forecastSettings.icalUrl, view === 'forecast' && !!auth)
   const todayKey = dayKey(now)
   const calendarOccurrences = useMemo(() => {
     if (!calendarFeed.calendar) return []
@@ -720,7 +824,7 @@ export default function App() {
     localChangeCountRef.current++
     pendingWritesRef.current++
     try {
-      await updateTaskLabels(token, taskId, newLabels)
+      await updateTaskLabels(auth, taskId, newLabels)
     } catch (err) {
       setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
       setError(err.message || "Couldn't add that task to Up Next. Try again.")
@@ -743,7 +847,7 @@ export default function App() {
     localChangeCountRef.current++
     pendingWritesRef.current++
     try {
-      await updateTaskLabels(token, taskId, newLabels)
+      await updateTaskLabels(auth, taskId, newLabels)
     } catch (err) {
       setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
       setError(err.message || "Couldn't remove that task from Up Next. Try again.")
@@ -767,7 +871,7 @@ export default function App() {
     localChangeCountRef.current++
     pendingWritesRef.current++
     try {
-      await updateTaskLabels(token, taskId, newLabels)
+      await updateTaskLabels(auth, taskId, newLabels)
     } catch (err) {
       setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
       setError(err.message || "Couldn't take that task off hold. Try again.")
@@ -827,7 +931,7 @@ export default function App() {
     localChangeCountRef.current++
     setCompletingIds((prev) => new Set(prev).add(taskId))
     try {
-      await closeTask(token, taskId)
+      await closeTask(auth, taskId)
 
       // A recurring task doesn't actually disappear when closed — Todoist
       // just advances it to its next occurrence, keeping the same id and
@@ -838,7 +942,7 @@ export default function App() {
       // Next like it would have before this existed.
       if (task?.due?.is_recurring && hasUpNextLabel(task)) {
         const newLabels = withLabelRemoved(task.labels, UP_NEXT_LABEL)
-        await updateTaskLabels(token, taskId, newLabels).catch(() => {})
+        await updateTaskLabels(auth, taskId, newLabels).catch(() => {})
       }
 
       setTasks((prev) => prev.filter((t) => t.id !== taskId))
@@ -903,25 +1007,51 @@ export default function App() {
     setHoldLabels((prev) => prev.filter((l) => l !== label))
   }
 
-  function handleSignOut() {
-    localChangeCountRef.current++
+  async function handleSignOut() {
+    if (auth.kind === 'session') {
+      try {
+        await endSession()
+      } catch (err) {
+        // Already signed out is fine; otherwise we'd be back in on reload.
+        if (!(err instanceof SignedOutError)) {
+          setError(`Couldn't sign out. ${err.message}`)
+          return
+        }
+      }
+      forgetSync()
+    }
     clearStoredToken()
-    setToken('')
+    handleSignedOut('')
+  }
+
+  function handleSignedOut(message) {
+    localChangeCountRef.current++
+    loadedAuthRef.current = null
+    setAuth(null)
+    setError(message)
     setTasks([])
     setProjects([])
     setSections([])
     setLabels([])
     setTaskIdsWithComments(new Set())
     setCurrentUserId(null)
-    // upNextOrder is left as-is, same as the other local preferences
-    // (weights, assignment mode, project filter and groups, lead times) — it's
-    // just an ordering hint keyed by task id, harmless to keep around.
+    // Settings are left as they are on this device; the next sign-in syncs
+    // them, or asks which to keep if they've drifted apart.
   }
 
-  if (!token) {
-    return <TokenGate onSubmit={handleSubmitToken} error={error} loading={loading} />
+  if (!auth) {
+    return (
+      <SignIn
+        onSubmitToken={handleSubmitToken}
+        error={error}
+        loading={loading}
+        checking={checkingSession}
+        onRetry={canRetrySession ? checkSession : null}
+      />
+    )
   }
 
+  const syncStatus = <SyncStatus user={auth.user} status={sync.status} lastSyncedAt={sync.lastSyncedAt} />
   const activeDragTask = activeDragId ? tasksById[activeDragId] : null
 
   return (
@@ -935,7 +1065,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              loadFromTodoist(token)
+              loadFromTodoist(auth)
               if (view === 'forecast') calendarFeed.refresh()
             }}
             disabled={loading}
@@ -978,6 +1108,15 @@ export default function App() {
       </div>
 
       {error && <p className="error">{error}</p>}
+
+      {auth.kind === 'token' && (
+        <p className="sync-banner">
+          {signInResult?.message || "Settings on this device aren't syncing."}{' '}
+          <a href={SIGN_IN_URL}>Sign in with Todoist</a>
+        </p>
+      )}
+
+      {sync.status === 'choose' && <SyncChoice onChoose={sync.choose} />}
 
       {view === 'forecast' && forecast && (
         <ForecastView
@@ -1142,12 +1281,14 @@ export default function App() {
         onClose={() => setForecastSettingsOpen(false)}
         settings={forecastSettings}
         onChange={(next) => setForecastSettings(normalizeForecastSettings(next))}
+        syncStatus={syncStatus}
         projects={projects}
       />
 
       <SettingsPanel
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        syncStatus={syncStatus}
         weights={weights}
         onWeightsChange={setWeights}
         onResetWeights={() => setWeights(DEFAULT_WEIGHTS)}

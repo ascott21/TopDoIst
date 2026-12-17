@@ -12,7 +12,7 @@ const STORAGE_KEY = 'topdoist:forecastSettings'
 export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export const DEFAULT_FORECAST_SETTINGS = {
-  // Private iCal address (secret). Stored only in this browser.
+  // Private iCal address (secret). Synced encrypted when signed in.
   icalUrl: '',
   // Your address(es) on that calendar, comma-separated — used to recognize
   // which attendee response is yours (declined / tentative). Google
