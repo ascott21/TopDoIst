@@ -226,8 +226,7 @@ one per group. One tap switches the Tasks view, Up Next included.
   that's what you're looking at; pick a group and it's gone.
 - Which group is showing is remembered per device, so one computer can stay
   on Work while your phone stays on Home. That part is meant to stay per
-  device. The groups themselves are also saved only in this browser for now,
-  like the other settings, so make them on each device.
+  device. The groups themselves [sync](#sign-in-and-syncing).
 - The Forecast isn't affected: it has its own project setting.
 
 ### Picking projects
@@ -237,6 +236,37 @@ Ticking a project brings its subprojects along, and a **+ subprojects** box
 next to it takes them all in or out at once. While it's on, subprojects are
 looked up fresh each time, so one you create later is included on its own.
 Unticking a single subproject turns the box off and keeps the others ticked.
+
+## Sign-in and syncing
+
+Signing in with Todoist makes your settings the same on every device you sign
+in on.
+
+- **Synced:** weights, default duration, lead times, hold labels, the
+  shared-project rule, hiding subtasks, project groups, the Up Next order, and
+  everything in Forecast settings, including the calendar address.
+- **Per device:** which project group (or one-off selection) is showing, Tasks
+  or Forecast, which sections are open, and opening links in the desktop app.
+
+A change is sent about a second after you make it. Other devices check once a
+minute and whenever you come back to the tab. Each setting is kept separately
+and the latest change to it wins, going by when it was made rather than when
+it arrived. Without a connection, changes are kept and sent later.
+
+The first device to sign in supplies the synced settings. Another device that
+already has its own, different settings asks which to keep.
+
+**How it works.** Todoist hands the server (`api/_server/auth.js`) an access
+token that lasts an hour and a refresh token for getting the next. The refresh
+token never leaves the server. The browser gets only the current access token,
+which it uses to call Todoist directly, so your tasks don't pass through the
+server. A random, HttpOnly cookie identifies the browser and lasts 180 days
+from last use. Everything stored about you is encrypted with a key that isn't
+in the database. Signing out of your last device deletes the stored Todoist
+access; synced settings are kept for next time.
+
+If the database is down, a device keeps working until its current token runs
+out (up to an hour).
 
 ## Live updates
 
@@ -284,11 +314,10 @@ keep it in the header so it works even while collapsed. The sections:
   parent task in Todoist) out of the ranked table, On hold and Not yet, so only
   top-level tasks get ranked. Off by default. A subtask you've already put
   in Up Next stays there, the same way Up Next overrides lead times and
-  holds. Saved in this browser like the other settings.
+  holds.
 - **Weights** — sliders for the four scoring signals described above
   (Duration runs negative to positive; the rest start at zero). Changes
-  re-rank instantly using the tasks already loaded (no need to refetch),
-  and are saved in this browser like the other settings.
+  re-rank instantly using the tasks already loaded (no need to refetch).
 - **Default duration** — minutes to assume for any task with no duration
   set in Todoist, used by the Duration weight and the Up Next total.
   Blank (the default) means none. It never shows up as a task's own
@@ -306,8 +335,7 @@ keep it in the header so it works even while collapsed. The sections:
   one, which the desktop (and mobile) app registers itself as the handler
   for, so it opens straight into the native app instead of a browser tab.
   Off by default and **not** synced anywhere: it's stored in this
-  browser's `localStorage` like the other settings, so it's a per-device
-  choice on purpose. Turn it on only on a machine that actually has the
+  browser's `localStorage`, so it's a per-device choice on purpose. Turn it on only on a machine that actually has the
   Todoist desktop app installed — anywhere else, clicking a task will do
   nothing, since there's no page to fall back to and no way for this app
   to detect whether a handler is registered before you click.
@@ -507,8 +535,8 @@ TopDoist that runs on a server. It only fetches from Google, Outlook and
 iCloud calendar hosts over HTTPS (so it can't be used as an open proxy),
 takes the address in a POST body rather than the URL (so it stays out of
 request logs), and never caches. `npm run dev` serves the same endpoint
-through a small Vite plugin. The address itself is stored only in this
-browser, like the Todoist token. The feed is refreshed every 10 minutes
+through a small Vite plugin. If you're signed in, the address
+[syncs](#sign-in-and-syncing), encrypted; otherwise it stays in this browser. The feed is refreshed every 10 minutes
 while the Forecast is open, and with the Refresh button.
 
 The iCal reader (`src/lib/forecast/ical.js`) handles time zones (including
@@ -534,22 +562,41 @@ npm install
 npm run dev
 ```
 
-On first load, paste in a Todoist API token (Todoist → Settings →
-Integrations → Developer). The token is stored only in your browser's
-`localStorage` and used to call Todoist's unified API v1 directly — it
-never passes through any server of ours.
+The quickest way in locally is "Use an API token instead" on the sign-in
+screen (Todoist → Settings → Integrations → Developer). The token is stored
+only in your browser's `localStorage`, and settings don't sync. To run
+sign-in locally too, put the variables below in `.env.local` and add
+`http://localhost:5173/api/auth/callback` to the Todoist app's redirect URLs.
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
-extra to install). They cover choosing projects, project groups, the Up Next order and how the
-Forecast splits tasks into blocks.
+extra to install). They cover sign-in, settings sync, choosing projects, project groups, the Up
+Next order and how the Forecast splits tasks into blocks.
 
 ## Deploying
 
-This is a Vite app deployed on Vercel (config included). Everything is
-static except `api/ical.js`, the small calendar fetcher the Forecast needs
-(Vercel picks it up automatically; elsewhere, the Forecast just won't be
-able to load a calendar). Since the Todoist token lives client-side,
-there's no environment variable to configure.
+This is a Vite app deployed on Vercel (config included). The page is static;
+the functions in `api/` handle sign-in, synced settings and fetching the
+Forecast's calendar. Sign-in needs:
+
+1. **A Todoist app**, from Todoist's App Management Console. Its OAuth
+   redirect URL is `https://<your site>/api/auth/callback`.
+2. **An Upstash Redis database**, from the Vercel project's Storage tab.
+   Vercel adds its `KV_REST_API_URL` and `KV_REST_API_TOKEN` itself.
+3. **These environment variables** in Vercel:
+
+| Name | Value |
+|---|---|
+| `TODOIST_CLIENT_ID` | From the Todoist app |
+| `TODOIST_CLIENT_SECRET` | From the Todoist app (secret) |
+| `APP_SECRET` | At least 32 random characters (secret). Encrypts what's stored. Changing it signs everyone out, and each device then sends its settings again |
+| `ALLOWED_EMAILS` | Todoist emails allowed to sign in, comma-separated. Taking one off also cuts off devices already signed in |
+
+If something's missing, signing in says which. Changes to these only apply
+to deployments made afterwards.
+
+Preview deployments share the database but keep their own data. Sign-in works
+on one only if its branch address (`…-git-<branch>-….vercel.app`) is one of
+the Todoist app's redirect URLs.
 
 ## Branding
 

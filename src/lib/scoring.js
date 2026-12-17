@@ -19,8 +19,8 @@
 // weights themselves (see DEFAULT_WEIGHTS) are meaningful dials rather than
 // magic numbers tied to Todoist's internal scale.
 
-import { dueInstant } from './dueDate'
-import { effectiveDurationMinutes } from './duration'
+import { dueInstant } from './dueDate.js'
+import { effectiveDurationMinutes } from './duration.js'
 
 export const DEFAULT_WEIGHTS = {
   priority: 1,

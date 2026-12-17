@@ -98,6 +98,104 @@ select {
   flex: 1;
 }
 
+.sign-in-button {
+  display: inline-block;
+  margin: 0.75rem 0;
+  padding: 0.7rem 1.4rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sign-in-button:hover {
+  filter: brightness(0.93);
+}
+
+.token-fallback {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.token-fallback summary {
+  cursor: pointer;
+}
+
+/* Settings sync */
+.sync-banner {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+
+.sync-banner a,
+.sync-status a {
+  color: var(--accent);
+}
+
+.sync-status {
+  margin: 0 0 1rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.sync-status.is-offline {
+  color: var(--accent);
+}
+
+.settings-overlay.sync-choice-overlay {
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.sync-choice {
+  width: 100%;
+  max-width: 420px;
+  padding: 1.25rem;
+  border-radius: 10px;
+  background: var(--surface);
+  outline: none;
+}
+
+.sync-choice h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.sync-choice p {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.sync-choice button {
+  display: block;
+  width: 100%;
+  margin-top: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+  font-weight: 600;
+}
+
+.sync-choice button span {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.sync-choice button.is-primary {
+  border-color: var(--text);
+}
+
 /* App shell */
 .app {
   max-width: 640px;

@@ -117,7 +117,7 @@ function CalendarUrlField({ value, onSave }) {
   )
 }
 
-export default function ForecastSettings({ open, onClose, settings, onChange, projects }) {
+export default function ForecastSettings({ open, onClose, settings, onChange, projects, syncStatus }) {
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   useEffect(() => {
     try {
@@ -154,12 +154,14 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
           </button>
         </div>
 
+        {syncStatus}
+
         <Section id="calendar" title="Calendar" {...sectionProps}>
           <CalendarUrlField value={settings.icalUrl} onSave={(icalUrl) => set({ icalUrl })} />
           <span className="weight-hint">
             Google Calendar: Settings → your work calendar → Integrate calendar → <em>Secret address in iCal
-            format</em>. Anyone with this address can read the calendar, so it's kept only in this browser
-            and sent only to this app's own calendar fetcher.
+            format</em>. Anyone with this address can read the calendar, so it's only used by this app,
+            and it's encrypted when it syncs to your other devices.
           </span>
           <label className="fc-field fc-field-wide">
             <span>Your email on this calendar</span>
