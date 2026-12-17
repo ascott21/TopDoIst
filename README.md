@@ -317,7 +317,7 @@ keep it in the header so it works even while collapsed. The sections:
   holds.
 - **Weights** — sliders for the four scoring signals described above
   (Duration runs negative to positive; the rest start at zero). Changes
-  re-rank instantly using the tasks already loaded (no need to refetch),
+  re-rank instantly using the tasks already loaded (no need to refetch).
 - **Default duration** — minutes to assume for any task with no duration
   set in Todoist, used by the Duration weight and the Up Next total.
   Blank (the default) means none. It never shows up as a task's own
