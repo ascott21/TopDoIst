@@ -3,7 +3,7 @@ name: TopDoist
 strategy: polling
 refresh_interval: 15
 polling_verb: get
-polling_url: https://topdoist.vercel.app/api/trmnl?show={{ show | url_encode }}
+polling_url: https://topdoist.vercel.app/api/trmnl
 polling_headers: authorization=bearer {{ topdoist_key }}
 no_screen_padding: 'no'
 dark_mode: 'no'
@@ -12,13 +12,5 @@ custom_fields:
 - keyname: topdoist_key
   name: TopDoist key
   field_type: password
-  description: From TopDoist, Settings → TRMNL. Save, then reopen these settings to pick what to show.
+  description: From TopDoist, Settings → TRMNL. Choose what to show there too.
   placeholder: tdk_…
-- keyname: show
-  name: Show
-  field_type: xhrSelect
-  depends_on: topdoist_key
-  endpoint: https://topdoist.vercel.app/api/trmnl/options?key={{topdoist_key}}
-  exclude_csrf_token: true
-  optional: true
-  description: A project group or project. Leave it empty to use the choice in TopDoist, Settings → TRMNL.

@@ -1,13 +1,13 @@
 // TRMNL support. A TRMNL private plugin (see trmnl/ in this repo) fetches
-// GET /api/trmnl?show=… every 15 minutes, with the key from Settings → TRMNL.
+// GET /api/trmnl every 15 minutes, with the key from Settings → TRMNL.
 // The answer is plain data; the plugin's templates lay it out.
 //
-// What it shows: the Up Next tasks in the chosen group or project, in your
+// What it shows: the Up Next tasks in the group or project chosen in
+// Settings → TRMNL (or in ?show=), in your
 // Up Next order. If there are none, the top three ranked tasks instead.
 import { fetchActiveTasks, fetchCurrentUser, fetchProjects } from '../../src/api/todoist.js'
 import { dueCalendarDate, dueTime } from '../../src/lib/dueDate.js'
 import { selectedIds } from '../../src/lib/projectSelection.js'
-import { orderProjectsLikeTodoist } from '../../src/lib/projectTree.js'
 import { normalizeField } from '../../src/lib/syncedSettings.js'
 import { SYNC_FIELDS } from '../../src/lib/syncFields.js'
 import { buildTaskLists } from '../../src/lib/taskLists.js'
@@ -78,8 +78,7 @@ export async function trmnlData(request, deps) {
   }
 
   const settings = settingsFrom(await readSyncedValues(deps.store, userId))
-  // TRMNL's "Show" setting, if it's set; otherwise the choice made in
-  // TopDoist under Settings → TRMNL.
+  // ?show= if given, otherwise the choice made under Settings → TRMNL.
   const show = new URL(request.url).searchParams.get('show') || owner.record.show || ''
   const { label, visibleProjectIds } = resolveShow(show, settings.projectGroups, todoist.projects)
   const timeZone = validTimeZone(todoist.user?.tz_info?.timezone)
@@ -117,52 +116,6 @@ export async function trmnlData(request, deps) {
       tasks: top,
     })
   })
-}
-
-// The "Show" dropdown in the plugin's settings on trmnl.com. TRMNL asks for
-// it from the browser, sending the other settings (the key among them), so
-// it has to allow being called from another site.
-export async function trmnlOptions(request, deps) {
-  const cors = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token',
-    'Access-Control-Max-Age': '600',
-  }
-  const answer = (options) => {
-    const res = json(200, options.map(([label, value]) => ({ [label]: value })))
-    for (const [name, value] of Object.entries(cors)) res.headers.set(name, value)
-    return res
-  }
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-
-  const all = ['All projects', 'all']
-  // The key can arrive in the address ({{ topdoist_key }} in the plugin's
-  // settings), a header, or the body.
-  const body = await readBody(request)
-  const fromUrl = new URL(request.url).searchParams.get('key')
-  const secret = bearer(request) ?? findKeyIn(fromUrl) ?? findKeyIn(body)
-  const owner = deps.config.problems.length ? null : await findTrmnlKeyOwner(deps.store, secret, deps.now())
-  const userId = owner?.userId
-  const auth = userId ? await serverTodoistAuth(deps, userId) : null
-  if (!auth) {
-    // Says what TRMNL sent (names only, never values), to make problems
-    // easy to diagnose from the dropdown itself.
-    const sent = [...(fromUrl !== null ? [`url key ${fromUrl.startsWith('{{') ? 'not filled in' : 'present'}`] : []), ...fieldNames(body)]
-    const hint = secret ? 'That key is no longer valid' : 'Enter your TopDoist key, save, then reopen to pick a group'
-    return answer([[`${hint} (received: ${sent.join(', ') || 'nothing'})`, 'all'], all])
-  }
-
-  const [projects, values] = await Promise.all([fetchProjects(auth), readSyncedValues(deps.store, userId)])
-  const groups = normalizeField('projectGroups', values.projectGroups)
-  return answer([
-    ...groups.map((g) => [`${g.name.trim() || 'Untitled'} (group)`, `group:${g.id}`]),
-    all,
-    ...orderProjectsLikeTodoist(projects).map(({ project, depth }) => [
-      `${'– '.repeat(depth)}${project.name}`,
-      `project:${project.id}`,
-    ]),
-  ])
 }
 
 function settingsFrom(values) {
@@ -241,42 +194,6 @@ function plainText(text) {
 function bearer(request) {
   const match = /^bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')
   return match ? match[1] : null
-}
-
-async function readBody(request) {
-  if (request.method !== 'POST') return null
-  if ((request.headers.get('content-type') ?? '').includes('multipart/form-data')) {
-    const form = await request.formData().catch(() => null)
-    return form ? Object.fromEntries([...form].map(([k, v]) => [k, typeof v === 'string' ? v : ''])) : null
-  }
-  const text = await request.text().catch(() => '')
-  try {
-    return JSON.parse(text)
-  } catch {
-    return Object.fromEntries(new URLSearchParams(text))
-  }
-}
-
-// TRMNL's exact payload isn't documented, so look for the key wherever it
-// could be.
-function findKeyIn(value, depth = 0) {
-  if (typeof value === 'string') return value.startsWith('tdk_') ? value : null
-  if (!value || typeof value !== 'object' || depth > 4) return null
-  for (const item of Object.values(value)) {
-    const found = findKeyIn(item, depth + 1)
-    if (found) return found
-  }
-  return null
-}
-
-// The names of the fields in a request body, nested ones as a.b.
-function fieldNames(value, prefix = '', depth = 0) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 2) return []
-  return Object.entries(value).flatMap(([name, item]) => {
-    const path = `${prefix}${name}`
-    const nested = fieldNames(item, `${path}.`, depth + 1)
-    return nested.length ? nested : [path]
-  })
 }
 
 function validTimeZone(zone) {

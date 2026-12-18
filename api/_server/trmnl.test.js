@@ -179,34 +179,7 @@ test('the screen explains when access is gone or the email is no longer allowed'
   assert.match((await c.screen(c.key)).error, /Couldn't reach Todoist/)
 })
 
-test('the Show dropdown: groups, then all projects, then each project, for whoever has the key', async () => {
-  const groups = [{ id: 'g1', name: 'Office', projects: [] }]
-  const { key, request } = await withKey({ settings: { projectGroups: groups } })
-  const preflight = await request('/api/trmnl/options', { method: 'OPTIONS' })
-  assert.equal(preflight.headers.get('access-control-allow-origin'), '*')
-
-  // However TRMNL sends the other settings, the key is found.
-  for (const body of [
-    { settings_custom_fields_values_topdoist_key: key },
-    { plugin_setting: { custom_fields_values: { topdoist_key: key } } },
-    `settings_custom_fields_values_topdoist_key=${key}`,
-  ]) {
-    const res = await request('/api/trmnl/options', { method: 'POST', body })
-    assert.equal(res.headers.get('access-control-allow-origin'), '*')
-    assert.deepEqual(await res.json(), [
-      { 'Office (group)': 'group:g1' },
-      { 'All projects': 'all' },
-      { Inbox: 'project:inbox' },
-      { Work: 'project:work' },
-      { '– Client': 'project:client' },
-      { Personal: 'project:home' },
-    ])
-  }
-  const without = await (await request('/api/trmnl/options', { method: 'POST', body: {} })).json()
-  assert.match(Object.keys(without[0])[0], /Enter your TopDoist key/)
-})
-
-test('the choice made in TopDoist applies when TRMNL sends none; TRMNL\'s own choice wins', async () => {
+test('the choice made in TopDoist applies, and ?show= can override it', async () => {
   const tasks = [task({ project_id: 'home', labels: ['Up Next'] }), task({ project_id: 'work' })]
   const groups = [{ id: 'g1', name: 'Home', projects: [{ id: 'home', subprojects: true }] }]
   const { key, screen, post } = await withKey({ tasks, settings: { projectGroups: groups } })
@@ -218,28 +191,3 @@ test('the choice made in TopDoist applies when TRMNL sends none; TRMNL\'s own ch
   assert.deepEqual([show, (await screen(next)).source], ['group:g1', 'Home'])
   assert.equal((await post('/api/trmnl/key', { action: 'show', show: 'nope' })).error, 'bad-request')
 })
-
-test('the Show dropdown finds the key in the address, and says what it got when it finds none', async () => {
-  const { key, request } = await withKey()
-  const viaUrl = await (await request(`/api/trmnl/options?key=${key}`, { method: 'POST', body: { function: 'show' } })).json()
-  assert.deepEqual(viaUrl[0], { 'All projects': 'all' })
-  const multipart = new FormData()
-  multipart.set('plugin_setting[settings_custom_fields_values_topdoist_key]', key)
-  const viaForm = await (await handleForm(request, multipart)).json()
-  assert.deepEqual(viaForm[0], { 'All projects': 'all' })
-
-  const blank = await (await request('/api/trmnl/options?key={{topdoist_key}}', { method: 'POST', body: { function: 'show', plugin_setting: { settings_custom_fields_values_show: '' } } })).json()
-  const label = Object.keys(blank[0])[0]
-  assert.match(label, /url key not filled in, function, plugin_setting\.settings_custom_fields_values_show/)
-  assert.ok(!label.includes('tdk_'))
-})
-
-// Sends a multipart body the way a browser form would.
-async function handleForm(request, form) {
-  const encoded = new Response(form)
-  return request('/api/trmnl/options', {
-    method: 'POST',
-    body: await encoded.text(),
-    headers: { 'content-type': encoded.headers.get('content-type') },
-  })
-}
