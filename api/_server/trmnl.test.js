@@ -229,9 +229,16 @@ test('the Show dropdown finds the key in the address, and says what it got when 
   assert.deepEqual(viaForm[0], { 'All projects': 'all' })
 
   const blank = await (await request('/api/trmnl/options?key={{topdoist_key}}', { method: 'POST', body: { function: 'show', plugin_setting: { settings_custom_fields_values_show: '' } } })).json()
-  const label = Object.keys(blank[0])[0]
-  assert.match(label, /url key not filled in, function, plugin_setting\.settings_custom_fields_values_show/)
-  assert.ok(!label.includes('tdk_'))
+  const labels = blank.map((o) => Object.keys(o)[0])
+  assert.deepEqual(labels.slice(2), [
+    '(Address key: not filled in)',
+    '(Field: function)',
+    '(Field: plugin_setting.settings_custom_fields_values_show)',
+  ])
+  const masked = await (await request('/api/trmnl/options?key=******', { method: 'POST', body: {} })).json()
+  assert.equal(Object.keys(masked[2])[0], '(Address key: hidden as 6 dots)')
+  const spaced = await (await request(`/api/trmnl/options?key=%20${key}%20`, { method: 'POST', body: {} })).json()
+  assert.deepEqual(spaced[0], { 'All projects': 'all' })
 })
 
 // Sends a multipart body the way a browser form would.

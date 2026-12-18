@@ -140,7 +140,7 @@ export async function trmnlOptions(request, deps) {
   // The key can arrive in the address ({{ topdoist_key }} in the plugin's
   // settings), a header, or the body.
   const body = await readBody(request)
-  const fromUrl = new URL(request.url).searchParams.get('key')
+  const fromUrl = new URL(request.url).searchParams.get('key')?.trim() ?? null
   const secret = bearer(request) ?? findKeyIn(fromUrl) ?? findKeyIn(body)
   const owner = deps.config.problems.length ? null : await findTrmnlKeyOwner(deps.store, secret, deps.now())
   const userId = owner?.userId
@@ -148,9 +148,12 @@ export async function trmnlOptions(request, deps) {
   if (!auth) {
     // Says what TRMNL sent (names only, never values), to make problems
     // easy to diagnose from the dropdown itself.
-    const sent = [...(fromUrl !== null ? [`url key ${fromUrl.startsWith('{{') ? 'not filled in' : 'present'}`] : []), ...fieldNames(body)]
     const hint = secret ? 'That key is no longer valid' : 'Enter your TopDoist key, save, then reopen to pick a group'
-    return answer([[`${hint} (received: ${sent.join(', ') || 'nothing'})`, 'all'], all])
+    const sent = [
+      ...(fromUrl === null ? [] : [`Address key: ${describeValue(fromUrl)}`]),
+      ...fieldNames(body).map((name) => `Field: ${name}`),
+    ]
+    return answer([[hint, 'all'], all, ...sent.map((line) => [`(${line})`, 'all'])])
   }
 
   const [projects, values] = await Promise.all([fetchProjects(auth), readSyncedValues(deps.store, userId)])
@@ -260,13 +263,23 @@ async function readBody(request) {
 // TRMNL's exact payload isn't documented, so look for the key wherever it
 // could be.
 function findKeyIn(value, depth = 0) {
-  if (typeof value === 'string') return value.startsWith('tdk_') ? value : null
+  if (typeof value === 'string') return value.trim().startsWith('tdk_') ? value.trim() : null
   if (!value || typeof value !== 'object' || depth > 4) return null
   for (const item of Object.values(value)) {
     const found = findKeyIn(item, depth + 1)
     if (found) return found
   }
   return null
+}
+
+// What a value looks like, without giving it away: its length and the first
+// few characters if it isn't a key.
+function describeValue(value) {
+  if (value.startsWith('{{')) return 'not filled in'
+  if (value === '') return 'empty'
+  if (value.startsWith('tdk_')) return `a key, ${value.length} characters`
+  if (/^[*•]+$/.test(value)) return `hidden as ${value.length} dots`
+  return `${value.length} characters, starting "${value.slice(0, 4)}"`
 }
 
 // The names of the fields in a request body, nested ones as a.b.
