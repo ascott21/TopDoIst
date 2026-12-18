@@ -198,7 +198,7 @@ export default function SettingsPanel({
 
         {showTrmnl && (
           <SettingsSection id="trmnl" title="TRMNL" {...sectionProps}>
-            <TrmnlSettings />
+            <TrmnlSettings groups={projectGroups} projects={projects} />
           </SettingsSection>
         )}
 
