@@ -300,8 +300,8 @@ Replacing or deleting the key in TopDoist disconnects the screen. Problems
 (a deleted key, Todoist being down) are shown on the screen itself.
 
 **How it works.** TRMNL fetches `GET /api/trmnl` with the key. (Adding
-`?show=group:<id>` or `?show=project:<id>` to the polling URL overrides the
-choice in Settings.) The server ranks your tasks with the
+`?show=` with `group:<id>`, `project:<id>` or a group or project name
+overrides the choice in Settings.) The server ranks your tasks with the
 same code as the app (`src/lib/taskLists.js`), in your Todoist time zone. Only
 a hash of the key is stored, and a key keeps the server's Todoist access alive
 even when no device is signed in.
@@ -309,6 +309,28 @@ even when no device is signed in.
 The plugin's layouts are in `trmnl/`. Edit `_layout.liquid` and `_row.liquid`
 (or the sizes in `build.mjs`), then run `node trmnl/build.mjs` to rebuild
 the four layouts and `public/topdoist-trmnl.zip`.
+
+## iPhone widget
+
+`scriptable/TopDoist.js` is a widget for [Scriptable](https://scriptable.app)
+(free) showing the same list as the TRMNL screen: a group's Up Next tasks, or
+its top three when Up Next is empty. It comes in medium (3 tasks), large (5)
+and Lock Screen sizes, in light and dark. Tapping a task opens it in Todoist.
+
+1. In Scriptable, make a new script named **TopDoist** and paste in the file.
+2. Run it once and choose **Enter key**. Paste the key from TopDoist,
+   Settings → TRMNL. It's kept in the iPhone's Keychain.
+3. Add a Scriptable widget, edit it, choose **TopDoist** as the script, and
+   type a project group or project name as the **Parameter** (for example
+   `Work`). Leave it empty to use the choice in Settings → TRMNL.
+
+Each widget can have its own Parameter, so you can have a Work widget on a
+Home Screen page or Lock Screen tied to a Focus and a Non-work one elsewhere.
+iOS decides when widgets refresh, usually every 15 to 60 minutes. Without a
+connection, the widget shows the last list it loaded, marked "Offline".
+
+The widget shares the TRMNL key, so replacing that key means entering the new
+one in Scriptable too.
 
 ## Live updates
 

@@ -191,3 +191,14 @@ test('the choice made in TopDoist applies, and ?show= can override it', async ()
   assert.deepEqual([show, (await screen(next)).source], ['group:g1', 'Home'])
   assert.equal((await post('/api/trmnl/key', { action: 'show', show: 'nope' })).error, 'bad-request')
 })
+
+test('a group or project can be asked for by name, as iPhone widgets do', async () => {
+  const tasks = [task({ id: 'h1', project_id: 'home', labels: ['Up Next'] }), task({ project_id: 'client', priority: 4 })]
+  const groups = [{ id: 'g1', name: 'Non-work', projects: [{ id: 'home', subprojects: true }] }]
+  const { key, screen } = await withKey({ tasks, settings: { projectGroups: groups } })
+  const home = await screen(key, ' non-WORK ')
+  assert.deepEqual([home.source, home.mode, home.tasks[0].url], ['Non-work', 'up_next', 'todoist://task?id=h1'])
+  assert.deepEqual([(await screen(key, 'client')).source, (await screen(key, 'client')).mode], ['Client', 'top'])
+  assert.equal((await screen(key, 'Nope')).source, 'All projects ("Nope" not found)')
+  assert.equal((await screen(key, 'all')).source, 'All projects')
+})

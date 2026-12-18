@@ -140,6 +140,16 @@ function resolveShow(show, groups, projects) {
     }
     return { label: 'All projects (project not found)', visibleProjectIds: null }
   }
+  // Anything else is a name (from an iPhone widget's Parameter): a group
+  // first, then a project, ignoring case and spaces at either end.
+  const name = show.trim().toLowerCase()
+  if (name && name !== 'all') {
+    const group = groups.find((g) => g.name.trim().toLowerCase() === name)
+    if (group) return resolveShow(`group:${group.id}`, groups, projects)
+    const project = projects.find((p) => p.name.trim().toLowerCase() === name)
+    if (project) return resolveShow(`project:${project.id}`, groups, projects)
+    return { label: `All projects ("${show.trim().slice(0, 40)}" not found)`, visibleProjectIds: null }
+  }
   return { label: 'All projects', visibleProjectIds: null }
 }
 
@@ -147,6 +157,8 @@ function describeTask(task, projectsById, now) {
   const level = 5 - (Number(task.priority) || 1)
   return {
     title: plainText(task.content),
+    // Opens the task in the Todoist app (used by the iPhone widget).
+    url: `todoist://task?id=${encodeURIComponent(task.id)}`,
     project: projectsById[task.project_id]?.name ?? '',
     due: dueLabel(task.due, now),
     overdue: isOverdue(task.due, now),
