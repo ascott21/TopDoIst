@@ -127,7 +127,9 @@ async function buildWidget(family) {
   return widget
 }
 
-// "UP NEXT  3 tasks ··· Work", with Up Next in a solid red pill.
+// "UP NEXT  3 tasks ··· Work". Up Next is bold red in an outline; Top tasks
+// is plain grey. No filled shapes: tinted and clear Home Screens paint
+// everything in one color, which would hide text on a filled pill.
 function addHeading(widget, data) {
   const row = widget.addStack()
   row.layoutHorizontally()
@@ -135,16 +137,15 @@ function addHeading(widget, data) {
   const upNext = data.mode === 'up_next'
   if (data.mode === 'up_next' || data.mode === 'top') {
     const pill = row.addStack()
-    pill.setPadding(2, 6, 2, 6)
-    pill.cornerRadius = 4
-    if (upNext) pill.backgroundColor = RED
-    else {
-      pill.borderWidth = 1
-      pill.borderColor = MUTED
+    if (upNext) {
+      pill.setPadding(1, 5, 1, 5)
+      pill.cornerRadius = 4
+      pill.borderWidth = 2
+      pill.borderColor = RED
     }
     const label = pill.addText(upNext ? 'UP NEXT' : 'TOP TASKS')
-    label.font = Font.boldSystemFont(10)
-    label.textColor = upNext ? Color.white() : TEXT
+    label.font = upNext ? Font.heavySystemFont(11) : Font.semiboldSystemFont(10)
+    label.textColor = upNext ? RED : MUTED
     row.addSpacer(6)
     const count = row.addText(upNext ? `${data.count} ${data.count === 1 ? 'task' : 'tasks'}` : 'Nothing in Up Next')
     count.font = Font.mediumSystemFont(11)
@@ -204,45 +205,51 @@ function addTask(widget, task, number, large) {
   row.addSpacer()
 }
 
-// Lock Screen, rectangular: the heading and the first two tasks. iOS draws
-// it in one tint, so the difference is in the words.
+// Lock Screen widgets follow the built-in ones (Calendar's, say): a smaller,
+// dimmer first line saying what this is, the top task's name, then when and
+// where. iOS tints them, so they use plain text and no colors.
 function lockScreen(widget, data) {
-  widget.addAccessoryWidgetBackground = false
-  const heading = widget.addText(
-    data.mode === 'up_next' ? `UP NEXT · ${data.count}` : data.mode === 'top' ? 'TOP TASKS' : 'TOPDOIST',
-  )
-  heading.font = Font.boldSystemFont(12)
-  if (data.mode === 'error' || data.mode === 'empty') {
-    const message = widget.addText(data.mode === 'empty' ? 'All clear' : data.error)
-    message.font = Font.systemFont(12)
-    message.lineLimit = 2
-    return widget
-  }
-  for (const task of data.tasks.slice(0, 2)) {
-    const line = widget.addText(`${task.priority === 'P1' ? '! ' : ''}${task.title}`)
-    line.font = Font.systemFont(13)
-    line.lineLimit = 1
-  }
-  widget.url = data.tasks[0]?.url
+  widget.setPadding(0, 0, 0, 0)
+  const first = data.tasks[0]
+  const heading = widget.addText(lockHeading(data))
+  heading.font = Font.semiboldSystemFont(14)
+  heading.textOpacity = 0.7
+  heading.lineLimit = 1
+  const title = widget.addText(first ? first.title : data.mode === 'empty' ? 'All clear' : data.error)
+  title.font = Font.semiboldSystemFont(17)
+  title.lineLimit = 2
+  widget.url = first?.url
   return widget
+}
+
+// "Up Next · 3", "Top task", or the group when there's nothing to show.
+function lockHeading(data) {
+  if (data.mode === 'up_next') return `Up Next · ${data.count}`
+  if (data.mode === 'top') return 'Top task'
+  return data.source || 'TopDoist'
 }
 
 function lockScreenInline(widget, data) {
   const first = data.tasks[0]
-  const label = data.mode === 'up_next' ? 'Up Next' : 'Top'
-  widget.addText(first ? `${label}: ${first.title}` : data.mode === 'empty' ? 'All clear' : 'TopDoist')
+  const symbol = widget.addImage(SFSymbol.named(data.mode === 'up_next' ? 'list.number' : 'checklist').image)
+  symbol.tintColor = Color.white()
+  const prefix = data.mode === 'up_next' ? `${data.count} · ` : ''
+  widget.addText(first ? `${prefix}${first.title}` : data.mode === 'empty' ? 'All clear' : 'TopDoist')
   widget.url = first?.url
   return widget
 }
 
 function lockScreenCircle(widget, data) {
   widget.addAccessoryWidgetBackground = true
-  const count = widget.addText(String(data.mode === 'up_next' ? data.count : data.tasks.length))
-  count.font = Font.boldSystemFont(20)
+  widget.setPadding(0, 0, 0, 0)
+  widget.addSpacer()
+  const symbol = widget.addImage(SFSymbol.named('list.number').image)
+  symbol.imageSize = new Size(14, 14)
+  symbol.centerAlignImage()
+  const count = widget.addText(String(data.mode === 'up_next' ? data.count : 0))
+  count.font = Font.semiboldRoundedSystemFont(22)
   count.centerAlignText()
-  const label = widget.addText(data.mode === 'up_next' ? 'NEXT' : 'TOP')
-  label.font = Font.systemFont(9)
-  label.centerAlignText()
+  widget.addSpacer()
   widget.url = data.tasks[0]?.url
   return widget
 }
