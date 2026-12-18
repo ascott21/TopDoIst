@@ -19,7 +19,8 @@ export async function createTrmnlKey(store, userId, now) {
   const old = await readTrmnlKey(store, userId)
   const secret = `tdk_${randomToken()}`
   const hash = sha256(secret)
-  const record = { hash, createdAt: now, lastUsedAt: null }
+  // A new key keeps the old one's choice of what to show.
+  const record = { hash, createdAt: now, lastUsedAt: null, show: old?.show ?? '' }
   const key = recordKey(store, userId)
   await store.runTogether([
     ...(old ? [['DEL', lookupKey(store, old.hash)]] : []),
@@ -37,7 +38,17 @@ export async function deleteTrmnlKey(store, userId) {
   ])
 }
 
-// Whose key this is, or null.
+// What the screen shows when TRMNL's own "Show" setting is empty.
+export async function setTrmnlShow(store, userId, show) {
+  const record = await readTrmnlKey(store, userId)
+  if (!record) return null
+  const key = recordKey(store, userId)
+  const next = { ...record, show }
+  await store.run('SET', key, store.encrypt(next, key))
+  return next
+}
+
+// { userId, record } for this key, or null.
 export async function findTrmnlKeyOwner(store, secret, now) {
   if (typeof secret !== 'string' || !secret.startsWith('tdk_')) return null
   const hash = sha256(secret)
@@ -48,5 +59,5 @@ export async function findTrmnlKeyOwner(store, secret, now) {
   // "Last used" is shown in Settings; worth one write every 15 minutes.
   const key = recordKey(store, userId)
   await store.run('SET', key, store.encrypt({ ...record, lastUsedAt: now }, key)).catch(() => {})
-  return String(userId)
+  return { userId: String(userId), record }
 }

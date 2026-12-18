@@ -14,32 +14,46 @@ import { buildTaskLists } from '../../src/lib/taskLists.js'
 import { findSession, serverTodoistAuth, signedOut } from './auth.js'
 import { isOwnPost, json } from './http.js'
 import { readSyncedValues } from './settings.js'
-import { createTrmnlKey, deleteTrmnlKey, findTrmnlKeyOwner, readTrmnlKey } from './trmnlKeys.js'
+import { createTrmnlKey, deleteTrmnlKey, findTrmnlKeyOwner, readTrmnlKey, setTrmnlShow } from './trmnlKeys.js'
 
 // The most any layout shows: the full and half screens take 5, the quarter 3.
 const MAX_UP_NEXT = 5
 const TOP_COUNT = 3
 
-// POST /api/trmnl/key  { action: "status" | "create" | "delete" }, from Settings.
+// POST /api/trmnl/key, from Settings:
+//   { action: "status" | "create" | "delete" } or { action: "show", show: "group:…" }
 export async function trmnlKey(request, deps) {
   if (!isOwnPost(request)) return json(403, { error: 'forbidden' })
   if (deps.config.problems.length) return json(503, { error: 'not-configured', missing: deps.config.problems })
   const session = await findSession(request, deps)
   if (!session) return signedOut()
   const { store, now } = deps
-  const action = (await request.json().catch(() => null))?.action
+  const body = await request.json().catch(() => null)
+  const action = body?.action
 
   if (action === 'create') {
     const { secret, record } = await createTrmnlKey(store, session.userId, now())
-    return json(200, { exists: true, key: secret, createdAt: record.createdAt, lastUsedAt: null })
+    return json(200, { ...describeKey(record), key: secret })
   }
   if (action === 'delete') {
     await deleteTrmnlKey(store, session.userId)
     return json(200, { exists: false })
   }
+  if (action === 'show') {
+    const show = body?.show
+    if (typeof show !== 'string' || !/^(|all|group:[\w-]{1,80}|project:[\w-]{1,80})$/.test(show)) {
+      return json(400, { error: 'bad-request' })
+    }
+    const record = await setTrmnlShow(store, session.userId, show)
+    return json(200, record ? describeKey(record) : { exists: false })
+  }
   if (action !== 'status') return json(400, { error: 'bad-request' })
   const record = await readTrmnlKey(store, session.userId)
-  return json(200, record ? { exists: true, createdAt: record.createdAt, lastUsedAt: record.lastUsedAt } : { exists: false })
+  return json(200, record ? describeKey(record) : { exists: false })
+}
+
+function describeKey(record) {
+  return { exists: true, createdAt: record.createdAt, lastUsedAt: record.lastUsedAt, show: record.show ?? '' }
 }
 
 // GET /api/trmnl?show=all|group:<id>|project:<id>
@@ -47,8 +61,9 @@ export async function trmnlKey(request, deps) {
 // failed request would just leave TRMNL showing old tasks with no clue why.
 export async function trmnlData(request, deps) {
   if (deps.config.problems.length) return screenError("TopDoist's sign-in isn't set up.")
-  const userId = await findTrmnlKeyOwner(deps.store, bearer(request), deps.now())
-  if (!userId) return screenError('This TopDoist key is no longer valid. Make a new one in TopDoist under Settings → TRMNL.')
+  const owner = await findTrmnlKeyOwner(deps.store, bearer(request), deps.now())
+  if (!owner) return screenError('This TopDoist key is no longer valid. Make a new one in TopDoist under Settings → TRMNL.')
+  const { userId } = owner
   const auth = await serverTodoistAuth(deps, userId)
   if (!auth) return screenError('Sign in to TopDoist again to reconnect this screen.')
 
@@ -63,7 +78,9 @@ export async function trmnlData(request, deps) {
   }
 
   const settings = settingsFrom(await readSyncedValues(deps.store, userId))
-  const show = new URL(request.url).searchParams.get('show') ?? ''
+  // TRMNL's "Show" setting, if it's set; otherwise the choice made in
+  // TopDoist under Settings → TRMNL.
+  const show = new URL(request.url).searchParams.get('show') || owner.record.show || ''
   const { label, visibleProjectIds } = resolveShow(show, settings.projectGroups, todoist.projects)
   const timeZone = validTimeZone(todoist.user?.tz_info?.timezone)
 
@@ -120,10 +137,21 @@ export async function trmnlOptions(request, deps) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
 
   const all = ['All projects', 'all']
-  const secret = bearer(request) ?? findKeyIn(await readBody(request))
-  const userId = deps.config.problems.length ? null : await findTrmnlKeyOwner(deps.store, secret, deps.now())
+  // The key can arrive in the address ({{ topdoist_key }} in the plugin's
+  // settings), a header, or the body.
+  const body = await readBody(request)
+  const fromUrl = new URL(request.url).searchParams.get('key')
+  const secret = bearer(request) ?? findKeyIn(fromUrl) ?? findKeyIn(body)
+  const owner = deps.config.problems.length ? null : await findTrmnlKeyOwner(deps.store, secret, deps.now())
+  const userId = owner?.userId
   const auth = userId ? await serverTodoistAuth(deps, userId) : null
-  if (!auth) return answer([['Enter your TopDoist key, save, then reopen to pick a group', 'all'], all])
+  if (!auth) {
+    // Says what TRMNL sent (names only, never values), to make problems
+    // easy to diagnose from the dropdown itself.
+    const sent = [...(fromUrl !== null ? [`url key ${fromUrl.startsWith('{{') ? 'not filled in' : 'present'}`] : []), ...fieldNames(body)]
+    const hint = secret ? 'That key is no longer valid' : 'Enter your TopDoist key, save, then reopen to pick a group'
+    return answer([[`${hint} (received: ${sent.join(', ') || 'nothing'})`, 'all'], all])
+  }
 
   const [projects, values] = await Promise.all([fetchProjects(auth), readSyncedValues(deps.store, userId)])
   const groups = normalizeField('projectGroups', values.projectGroups)
@@ -217,6 +245,10 @@ function bearer(request) {
 
 async function readBody(request) {
   if (request.method !== 'POST') return null
+  if ((request.headers.get('content-type') ?? '').includes('multipart/form-data')) {
+    const form = await request.formData().catch(() => null)
+    return form ? Object.fromEntries([...form].map(([k, v]) => [k, typeof v === 'string' ? v : ''])) : null
+  }
   const text = await request.text().catch(() => '')
   try {
     return JSON.parse(text)
@@ -235,6 +267,16 @@ function findKeyIn(value, depth = 0) {
     if (found) return found
   }
   return null
+}
+
+// The names of the fields in a request body, nested ones as a.b.
+function fieldNames(value, prefix = '', depth = 0) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 2) return []
+  return Object.entries(value).flatMap(([name, item]) => {
+    const path = `${prefix}${name}`
+    const nested = fieldNames(item, `${path}.`, depth + 1)
+    return nested.length ? nested : [path]
+  })
 }
 
 function validTimeZone(zone) {

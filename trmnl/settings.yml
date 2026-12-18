@@ -17,7 +17,8 @@ custom_fields:
 - keyname: show
   name: Show
   field_type: xhrSelect
-  endpoint: https://topdoist.vercel.app/api/trmnl/options
+  depends_on: topdoist_key
+  endpoint: https://topdoist.vercel.app/api/trmnl/options?key={{topdoist_key}}
   exclude_csrf_token: true
   optional: true
-  description: A project group or project. Groups are made in TopDoist under Settings → Project groups.
+  description: A project group or project. Leave it empty to use the choice in TopDoist, Settings → TRMNL.

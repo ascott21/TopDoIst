@@ -205,3 +205,41 @@ test('the Show dropdown: groups, then all projects, then each project, for whoev
   const without = await (await request('/api/trmnl/options', { method: 'POST', body: {} })).json()
   assert.match(Object.keys(without[0])[0], /Enter your TopDoist key/)
 })
+
+test('the choice made in TopDoist applies when TRMNL sends none; TRMNL\'s own choice wins', async () => {
+  const tasks = [task({ project_id: 'home', labels: ['Up Next'] }), task({ project_id: 'work' })]
+  const groups = [{ id: 'g1', name: 'Home', projects: [{ id: 'home', subprojects: true }] }]
+  const { key, screen, post } = await withKey({ tasks, settings: { projectGroups: groups } })
+  assert.equal((await post('/api/trmnl/key', { action: 'show', show: 'group:g1' })).show, 'group:g1')
+  assert.deepEqual([(await screen(key)).source, (await screen(key)).mode], ['Home', 'up_next'])
+  assert.deepEqual([(await screen(key, 'project:work')).source, (await screen(key, 'project:work')).mode], ['Work', 'top'])
+  // Replacing the key keeps the choice; bad values are refused.
+  const { key: next, show } = await post('/api/trmnl/key', { action: 'create' })
+  assert.deepEqual([show, (await screen(next)).source], ['group:g1', 'Home'])
+  assert.equal((await post('/api/trmnl/key', { action: 'show', show: 'nope' })).error, 'bad-request')
+})
+
+test('the Show dropdown finds the key in the address, and says what it got when it finds none', async () => {
+  const { key, request } = await withKey()
+  const viaUrl = await (await request(`/api/trmnl/options?key=${key}`, { method: 'POST', body: { function: 'show' } })).json()
+  assert.deepEqual(viaUrl[0], { 'All projects': 'all' })
+  const multipart = new FormData()
+  multipart.set('plugin_setting[settings_custom_fields_values_topdoist_key]', key)
+  const viaForm = await (await handleForm(request, multipart)).json()
+  assert.deepEqual(viaForm[0], { 'All projects': 'all' })
+
+  const blank = await (await request('/api/trmnl/options?key={{topdoist_key}}', { method: 'POST', body: { function: 'show', plugin_setting: { settings_custom_fields_values_show: '' } } })).json()
+  const label = Object.keys(blank[0])[0]
+  assert.match(label, /url key not filled in, function, plugin_setting\.settings_custom_fields_values_show/)
+  assert.ok(!label.includes('tdk_'))
+})
+
+// Sends a multipart body the way a browser form would.
+async function handleForm(request, form) {
+  const encoded = new Response(form)
+  return request('/api/trmnl/options', {
+    method: 'POST',
+    body: await encoded.text(),
+    headers: { 'content-type': encoded.headers.get('content-type') },
+  })
+}

@@ -210,6 +210,18 @@ select {
   font-size: 0.8rem;
 }
 
+.trmnl-show {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.trmnl-show select {
+  max-width: 100%;
+}
+
 .trmnl-actions {
   display: flex;
   flex-wrap: wrap;

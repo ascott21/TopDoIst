@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { postToServer } from '../api/session'
+import { groupDisplayName } from '../lib/projectGroups'
+import { orderProjectsLikeTodoist } from '../lib/projectTree'
 
 const PLUGIN_FILE = '/topdoist-trmnl.zip'
 const SETUP_HELP = 'https://github.com/ascott21/TopDoIst#trmnl'
@@ -12,18 +14,22 @@ function when(ms) {
 // Settings → TRMNL: the key a TRMNL screen uses to show your tasks, and the
 // plugin to import there. Only for signed-in devices, since the key works
 // through your Todoist sign-in.
-export default function TrmnlSettings() {
+export default function TrmnlSettings({ groups, projects }) {
   const [state, setState] = useState({ loading: true })
   const [newKey, setNewKey] = useState('')
   const [copied, setCopied] = useState(false)
 
-  async function run(action) {
+  const orderedProjects = useMemo(() => orderProjectsLikeTodoist(projects), [projects])
+
+  async function run(action, extra = {}) {
     setState((prev) => ({ ...prev, busy: true, error: '' }))
     try {
-      const result = await postToServer('/api/trmnl/key', { action })
+      const result = await postToServer('/api/trmnl/key', { action, ...extra })
       setState(result)
-      setNewKey(result.key ?? '')
-      setCopied(false)
+      if (action !== 'show') {
+        setNewKey(result.key ?? '')
+        setCopied(false)
+      }
     } catch (err) {
       setState((prev) => ({ ...prev, loading: false, busy: false, error: err.message }))
     }
@@ -64,6 +70,35 @@ export default function TrmnlSettings() {
         )
       )}
 
+      {state.exists && (
+        <label className="trmnl-show">
+          <span>Show on the screen</span>
+          <select
+            value={state.show || 'all'}
+            disabled={state.busy}
+            onChange={(e) => run('show', { show: e.target.value })}
+          >
+            <option value="all">All projects</option>
+            {groups.length > 0 && (
+              <optgroup label="Project groups">
+                {groups.map((g) => (
+                  <option key={g.id} value={`group:${g.id}`}>
+                    {groupDisplayName(g)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="Projects (with subprojects)">
+              {orderedProjects.map(({ project, depth }) => (
+                <option key={project.id} value={`project:${project.id}`}>
+                  {`${'\u2003'.repeat(depth)}${project.name}`}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+      )}
+
       <div className="trmnl-actions">
         {!state.exists ? (
           <button type="button" onClick={() => run('create')} disabled={state.busy}>
@@ -87,9 +122,10 @@ export default function TrmnlSettings() {
       {state.error && <p className="error">{state.error}</p>}
 
       <p className="weight-hint">
-        On trmnl.com, import the plugin under Plugins → Private Plugin → Import, then paste the key into its settings
-        and pick a group. It shows that group's Up Next tasks, or its top three tasks when Up Next is empty. Replacing or
-        deleting the key disconnects the screen. <a href={SETUP_HELP}>Setup help</a>
+        On trmnl.com, import the plugin under Plugins → Private Plugin → Import, then paste the key into its settings.
+        The screen shows the chosen group's Up Next tasks, or its top three tasks when Up Next is empty. A choice made in
+        the plugin's own "Show" setting on trmnl.com takes priority over this one. Replacing or deleting the key
+        disconnects the screen. <a href={SETUP_HELP}>Setup help</a>
       </p>
     </div>
   )
