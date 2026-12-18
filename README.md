@@ -263,10 +263,51 @@ which it uses to call Todoist directly, so your tasks don't pass through the
 server. A random, HttpOnly cookie identifies the browser and lasts 180 days
 from last use. Everything stored about you is encrypted with a key that isn't
 in the database. Signing out of your last device deletes the stored Todoist
-access; synced settings are kept for next time.
+access, unless a [TRMNL key](#trmnl) is using it; synced settings are kept
+for next time.
 
 If the database is down, a device keeps working until its current token runs
 out (up to an hour).
+
+## TRMNL
+
+TopDoist can show your tasks on a [TRMNL](https://trmnl.com) e-ink screen,
+in any size: full, half (either way) or a quarter.
+
+**What it shows.** Pick a project group or a project in the plugin's
+settings. If any of its tasks are in Up Next, the screen shows those, in your
+Up Next order, under a solid black **UP NEXT** heading. If none are, it shows
+the top three tasks from the ranked list under an outlined **TOP TASKS**
+heading. Each task shows its name, project, due date and priority (P4, Todoist's
+default, is left out). The full and half screens show up to 5 Up Next tasks
+and the quarter screen 3; the heading gives the total. On hold and Not yet
+tasks never appear in Top tasks, and your synced weights, lead times, hold
+labels and shared-project rule all apply, as in the app.
+
+**Setting it up**
+
+1. In TopDoist (signed in with Todoist), open Settings → TRMNL, choose
+   **Create TRMNL key** and copy it. It's shown only once.
+2. Choose **Download TRMNL plugin** there.
+3. On trmnl.com, go to Plugins → Private Plugin → **Import new**, and pick the
+   downloaded file.
+4. In the new plugin's settings, paste the key into **TopDoist key** and save.
+   Reopen the settings and pick what to show under **Show**, then save again.
+5. Add the plugin to a playlist, or to a mashup for a half or quarter screen.
+
+TRMNL fetches every 15 minutes, so changes show up at the next refresh.
+Replacing or deleting the key in TopDoist disconnects the screen. Problems
+(a deleted key, Todoist being down) are shown on the screen itself.
+
+**How it works.** TRMNL fetches `GET /api/trmnl?show=…` with the key, and
+`/api/trmnl/options` fills the Show list. The server ranks your tasks with the
+same code as the app (`src/lib/taskLists.js`), in your Todoist time zone. Only
+a hash of the key is stored, and a key keeps the server's Todoist access alive
+even when no device is signed in.
+
+The plugin's layouts are in `trmnl/`. Edit `_layout.liquid` and `_row.liquid`
+(or the sizes in `build.mjs`), then run `node trmnl/build.mjs` to rebuild
+the four layouts and `public/topdoist-trmnl.zip`.
 
 ## Live updates
 
@@ -573,7 +614,7 @@ sign-in locally too, put the variables below in `.env.local` and add
 `http://localhost:5173/api/auth/callback` to the Todoist app's redirect URLs.
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
-extra to install). They cover sign-in, settings sync, choosing projects, project groups, the Up
+extra to install). They cover sign-in, settings sync, TRMNL, choosing projects, project groups, the Up
 Next order and how the Forecast splits tasks into blocks.
 
 ## Deploying

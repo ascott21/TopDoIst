@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import WeightControls from './WeightControls'
 import ProjectFilter from './ProjectFilter'
 import ProjectGroupSettings from './ProjectGroupSettings'
+import TrmnlSettings from './TrmnlSettings'
 import LeadTimeSettings from './LeadTimeSettings'
 import HoldLabelSettings from './HoldLabelSettings'
 import SectionToggle from './SectionToggle'
@@ -42,6 +43,7 @@ export default function SettingsPanel({
   open,
   onClose,
   syncStatus,
+  showTrmnl,
   weights,
   onWeightsChange,
   onResetWeights,
@@ -193,6 +195,12 @@ export default function SettingsPanel({
         >
           <HoldLabelSettings holdLabels={holdLabels} onAdd={onAddHoldLabel} onRemove={onRemoveHoldLabel} />
         </SettingsSection>
+
+        {showTrmnl && (
+          <SettingsSection id="trmnl" title="TRMNL" {...sectionProps}>
+            <TrmnlSettings />
+          </SettingsSection>
+        )}
 
         <SettingsSection id="links" title="Links" {...sectionProps}>
           <label className="checkbox-option">

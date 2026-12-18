@@ -47,6 +47,13 @@ export async function settings(request, deps) {
   return json(200, describe(store, key, results[2]))
 }
 
+// The synced settings as stored, for the server's own use (TRMNL). Missing
+// ones are left out.
+export async function readSyncedValues(store, userId) {
+  const key = store.key(`user:${userId}:settings`)
+  return describe(store, key, await store.run('HGETALL', key)).values
+}
+
 function readChanges(raw, now) {
   if (raw === undefined) return {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null

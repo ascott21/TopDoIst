@@ -58,7 +58,12 @@ export function fakeRedis() {
 
 // Todoist's sign-in, with refresh tokens that work once (and for a minute
 // after, without handing out a new one).
-export function fakeTodoist({ user = { id: 'u1', email: 'Me@Example.com' }, now = Date.now } = {}) {
+export function fakeTodoist({
+  user = { id: 'u1', email: 'Me@Example.com', tz_info: { timezone: 'America/New_York' } },
+  now = Date.now,
+  tasks = [],
+  projects = [],
+} = {}) {
   let count = 0
   const refreshTokens = new Map()
   const accessTokens = new Map()
@@ -71,6 +76,8 @@ export function fakeTodoist({ user = { id: 'u1', email: 'Me@Example.com' }, now 
   }
   return {
     user,
+    tasks,
+    projects,
     accessTokens,
     refreshTokens,
     renewals: 0,
@@ -97,7 +104,10 @@ export function fakeTodoist({ user = { id: 'u1', email: 'Me@Example.com' }, now 
         return ok({ error: 'invalid_grant' }, 400)
       }
       const token = init.headers.Authorization.replace('Bearer ', '')
-      return this.isValid(token) ? ok({ user: this.user }) : ok({ error: 'unauthorized' }, 401)
+      if (!this.isValid(token)) return ok({ error: 'unauthorized' }, 401)
+      if (url.pathname.endsWith('/tasks')) return ok({ results: this.tasks, next_cursor: null })
+      if (url.pathname.endsWith('/projects')) return ok({ results: this.projects, next_cursor: null })
+      return ok({ user: this.user })
     },
   }
 }

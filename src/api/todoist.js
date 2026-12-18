@@ -35,9 +35,10 @@ export function clearStoredToken() {
 
 // A signed-in token can stop working early (signing in on another device can
 // replace it), so one refusal means get a new one and try once more.
+// `auth.fetch` lets the server (and tests) supply their own fetch.
 async function request(auth, path, { headers, ...init } = {}) {
   const attempt = (token) =>
-    fetch(`${BASE_URL}${path}`, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } })
+    (auth.fetch ?? fetch)(`${BASE_URL}${path}`, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } })
 
   const token = await auth.getToken()
   let res = await attempt(token)
