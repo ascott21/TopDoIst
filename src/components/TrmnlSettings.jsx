@@ -123,9 +123,8 @@ export default function TrmnlSettings({ groups, projects }) {
 
       <p className="weight-hint">
         On trmnl.com, import the plugin under Plugins → Private Plugin → Import, then paste the key into its settings.
-        The screen shows the chosen group's Up Next tasks, or its top three tasks when Up Next is empty. A choice made in
-        the plugin's own "Show" setting on trmnl.com takes priority over this one. Replacing or deleting the key
-        disconnects the screen. <a href={SETUP_HELP}>Setup help</a>
+        The screen shows the chosen group's Up Next tasks, or its top three tasks when Up Next is empty. Replacing or
+        deleting the key disconnects the screen. <a href={SETUP_HELP}>Setup help</a>
       </p>
     </div>
   )

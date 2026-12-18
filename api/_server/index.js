@@ -3,7 +3,7 @@ import { loadConfig } from './config.js'
 import { json, nodeHandler } from './http.js'
 import { settings } from './settings.js'
 import { createStore } from './store.js'
-import { trmnlData, trmnlKey, trmnlOptions } from './trmnl.js'
+import { trmnlData, trmnlKey } from './trmnl.js'
 
 export const ROUTES = {
   '/api/auth/login': { method: 'GET', run: login },
@@ -13,7 +13,6 @@ export const ROUTES = {
   '/api/settings': { method: 'POST', run: settings },
   '/api/trmnl': { method: 'GET', run: trmnlData },
   '/api/trmnl/key': { method: 'POST', run: trmnlKey },
-  '/api/trmnl/options': { method: ['GET', 'POST', 'OPTIONS'], run: trmnlOptions },
 }
 
 export async function handle(path, request, { env = process.env, fetch = globalThis.fetch, now = Date.now } = {}) {
