@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
 import { taskUrl, formatDue } from '../lib/taskDisplay'
+import CompleteCheckbox from './CompleteCheckbox'
 import PriorityDot from './PriorityDot'
 import SectionToggle from './SectionToggle'
 
@@ -64,6 +65,15 @@ function TaskLink({ task, openInDesktopApp }) {
   )
 }
 
+// Only a task's current occurrence can be ticked off: closing a recurring
+// task in Todoist completes the one that's due now and moves it on, so a
+// checkbox on a later repeat would complete the wrong one. Later repeats get
+// an empty slot the same width, so titles stay lined up.
+function ForecastCheck({ item, completingIds, onComplete }) {
+  if (item.occurrence > 0) return <span className="fc-check-spacer" aria-hidden="true" />
+  return <CompleteCheckbox checked={completingIds.has(item.task.id)} onComplete={() => onComplete(item.task.id)} />
+}
+
 // The day's work window as one bar: meetings, short gaps, reserved time,
 // then tasks and their buffer against what's left. Anything past capacity is shown as
 // an overflow note rather than stretching the bar.
@@ -104,7 +114,7 @@ function eventTime(ev, dayDate) {
   return `${startsBefore ? '…' : TIME_FORMAT.format(start)}–${endsAfter ? '…' : TIME_FORMAT.format(end)}`
 }
 
-function DayDetail({ day, todayKey, openInDesktopApp }) {
+function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete }) {
   const events = day.events.filter((e) => !e.allDay || e.busy || e.reason !== 'free')
   return (
     <div className="fc-detail">
@@ -125,10 +135,11 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
       {day.allocations.length > 0 && (
         <ul className="fc-alloc-list">
           {day.allocations.map(({ item, hours }) => (
-            <li key={item.id} className="fc-alloc">
+            <li key={item.id} className={`fc-alloc${completingIds.has(item.task.id) ? ' is-completing' : ''}`}>
               <span className="fc-alloc-hours">{formatHours(hours)}</span>
               <span className="fc-alloc-body">
                 <span className="fc-alloc-title">
+                  <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
                   <PriorityDot priority={item.task.priority} />
                   <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />
                 </span>
@@ -176,7 +187,7 @@ function DayDetail({ day, todayKey, openInDesktopApp }) {
   )
 }
 
-function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer }) {
+function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer, completingIds, onComplete }) {
   const noTaskTime = day.capacityHours <= 0.01 && day.taskHours <= 0.05
   return (
     <li className={`fc-day fc-day-${day.status}`}>
@@ -204,7 +215,15 @@ function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffe
           </>
         )}
       </button>
-      {expanded && <DayDetail day={day} todayKey={todayKey} openInDesktopApp={openInDesktopApp} />}
+      {expanded && (
+        <DayDetail
+          day={day}
+          todayKey={todayKey}
+          openInDesktopApp={openInDesktopApp}
+          completingIds={completingIds}
+          onComplete={onComplete}
+        />
+      )}
     </li>
   )
 }
@@ -223,7 +242,15 @@ function groupWeeks(days) {
   return weeks
 }
 
-export default function ForecastView({ forecast, calendarState, settings, onOpenSettings, openInDesktopApp }) {
+export default function ForecastView({
+  forecast,
+  calendarState,
+  settings,
+  onOpenSettings,
+  openInDesktopApp,
+  completingIds,
+  onComplete,
+}) {
   const [expanded, setExpanded] = useState(() => new Set())
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const isOpen = (id) => !collapsed.has(id)
@@ -360,18 +387,30 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
               </p>
               <ul className="fc-list">
                 {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
-                  <li key={item.id} className={cantFit || latestStart <= 0 ? 'fc-urgent' : undefined}>
-                    <strong>
-                      {cantFit
-                        ? `${formatHours(shortHours)} short`
-                        : latestStart <= 0
-                          ? 'Today'
-                          : dayLabel(idxKey(latestStart), todayKey)}
-                    </strong>{' '}
-                    <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
-                    <span className="fc-muted">
-                      {formatHours(item.taskHours)} · due {dueLabel(item, todayKey)}
-                      {item.held && ' · on hold'}
+                  <li
+                    key={item.id}
+                    className={[
+                      'fc-startby',
+                      cantFit || latestStart <= 0 ? 'fc-urgent' : '',
+                      completingIds.has(item.task.id) ? 'is-completing' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
+                    <span>
+                      <strong>
+                        {cantFit
+                          ? `${formatHours(shortHours)} short`
+                          : latestStart <= 0
+                            ? 'Today'
+                            : dayLabel(idxKey(latestStart), todayKey)}
+                      </strong>{' '}
+                      <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
+                      <span className="fc-muted">
+                        {formatHours(item.taskHours)} · due {dueLabel(item, todayKey)}
+                        {item.held && ' · on hold'}
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -438,6 +477,8 @@ export default function ForecastView({ forecast, calendarState, settings, onOpen
                     onToggle={() => toggle(day.key)}
                     openInDesktopApp={openInDesktopApp}
                     showBuffer={showBuffer}
+                    completingIds={completingIds}
+                    onComplete={onComplete}
                   />
                 ))}
               </ul>

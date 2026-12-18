@@ -896,6 +896,18 @@ export default function App() {
         next.delete(taskId)
         return next
       })
+
+      // A recurring task comes back with its next due date, but until the
+      // next poll it's simply gone — which on the Forecast takes all its
+      // later repeats with it. Fetch it back straight away instead. The
+      // short wait lets the completion above clear first, so the load
+      // isn't thrown away as stepping on it.
+      if (task?.due?.is_recurring) {
+        const loadAuth = auth
+        setTimeout(() => {
+          if (document.visibilityState !== 'hidden') loadFromTodoist(loadAuth, { silent: true })
+        }, 500)
+      }
     } catch (err) {
       setCompletingIds((prev) => {
         const next = new Set(prev)
@@ -1069,6 +1081,8 @@ export default function App() {
           settings={forecastSettings}
           onOpenSettings={() => setForecastSettingsOpen(true)}
           openInDesktopApp={openInDesktopApp}
+          completingIds={completingIds}
+          onComplete={handleComplete}
         />
       )}
 

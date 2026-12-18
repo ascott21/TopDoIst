@@ -1457,6 +1457,30 @@ select {
   min-width: 0;
 }
 
+/* Ticking off a task from the Forecast: the same circle as the Tasks view,
+   and a matching gap on later repeats (which can't be ticked off). */
+.fc-check-spacer {
+  width: 1.15rem;
+  flex-shrink: 0;
+}
+
+.fc-alloc.is-completing,
+.fc-startby.is-completing {
+  opacity: 0.55;
+}
+
+.fc-startby {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.fc-startby .complete-checkbox,
+.fc-startby .fc-check-spacer {
+  align-self: flex-start;
+  margin-top: 0.1rem;
+}
+
 .fc-alloc-buffer {
   color: var(--text-muted);
 }
