@@ -205,45 +205,59 @@ function addTask(widget, task, number, large) {
   row.addSpacer()
 }
 
-// Lock Screen, rectangular: the heading and the first two tasks. iOS draws
-// it in one tint, so the difference is in the words.
+// Lock Screen widgets follow the built-in ones (Calendar's, say): a smaller,
+// dimmer first line saying what this is, the top task's name, then when and
+// where. iOS tints them, so they use plain text and no colors.
 function lockScreen(widget, data) {
-  widget.addAccessoryWidgetBackground = false
-  const heading = widget.addText(
-    data.mode === 'up_next' ? `UP NEXT · ${data.count}` : data.mode === 'top' ? 'TOP TASKS' : 'TOPDOIST',
-  )
-  heading.font = Font.boldSystemFont(12)
-  if (data.mode === 'error' || data.mode === 'empty') {
-    const message = widget.addText(data.mode === 'empty' ? 'All clear' : data.error)
-    message.font = Font.systemFont(12)
-    message.lineLimit = 2
-    return widget
+  widget.setPadding(0, 0, 0, 0)
+  const first = data.tasks[0]
+  const heading = widget.addText(lockHeading(data))
+  heading.font = Font.semiboldSystemFont(14)
+  heading.textOpacity = 0.7
+  heading.lineLimit = 1
+  const title = widget.addText(first ? first.title : data.mode === 'empty' ? 'All clear' : data.error)
+  title.font = Font.semiboldSystemFont(17)
+  title.lineLimit = first ? 1 : 2
+  if (first) {
+    const details = [first.has_priority ? first.priority : '', first.due || first.project].filter(Boolean).join(' · ')
+    if (details) {
+      const line = widget.addText(details)
+      line.font = Font.systemFont(14)
+      line.lineLimit = 1
+    }
   }
-  for (const task of data.tasks.slice(0, 2)) {
-    const line = widget.addText(`${task.priority === 'P1' ? '! ' : ''}${task.title}`)
-    line.font = Font.systemFont(13)
-    line.lineLimit = 1
-  }
-  widget.url = data.tasks[0]?.url
+  widget.url = first?.url
   return widget
+}
+
+// "Up Next · 3", "Top task", or the group when there's nothing to show.
+function lockHeading(data) {
+  if (data.mode === 'up_next') return `Up Next · ${data.count}`
+  if (data.mode === 'top') return 'Top task'
+  return data.source || 'TopDoist'
 }
 
 function lockScreenInline(widget, data) {
   const first = data.tasks[0]
-  const label = data.mode === 'up_next' ? 'Up Next' : 'Top'
-  widget.addText(first ? `${label}: ${first.title}` : data.mode === 'empty' ? 'All clear' : 'TopDoist')
+  const symbol = widget.addImage(SFSymbol.named(data.mode === 'up_next' ? 'list.number' : 'checklist').image)
+  symbol.tintColor = Color.white()
+  const prefix = data.mode === 'up_next' ? `${data.count} · ` : ''
+  widget.addText(first ? `${prefix}${first.title}` : data.mode === 'empty' ? 'All clear' : 'TopDoist')
   widget.url = first?.url
   return widget
 }
 
 function lockScreenCircle(widget, data) {
   widget.addAccessoryWidgetBackground = true
-  const count = widget.addText(String(data.mode === 'up_next' ? data.count : data.tasks.length))
-  count.font = Font.boldSystemFont(20)
+  widget.setPadding(0, 0, 0, 0)
+  widget.addSpacer()
+  const symbol = widget.addImage(SFSymbol.named('list.number').image)
+  symbol.imageSize = new Size(14, 14)
+  symbol.centerAlignImage()
+  const count = widget.addText(String(data.mode === 'up_next' ? data.count : 0))
+  count.font = Font.semiboldRoundedSystemFont(22)
   count.centerAlignText()
-  const label = widget.addText(data.mode === 'up_next' ? 'NEXT' : 'TOP')
-  label.font = Font.systemFont(9)
-  label.centerAlignText()
+  widget.addSpacer()
   widget.url = data.tasks[0]?.url
   return widget
 }
