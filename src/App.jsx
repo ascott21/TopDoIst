@@ -23,16 +23,16 @@ import {
   updateTaskLabels,
 } from './api/todoist'
 import { cachedSessionAuth, endSession, SIGN_IN_URL, SignedOutError, startSession, takeSignInResult, tokenAuth } from './api/session'
-import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES, rankTasks } from './lib/scoring'
+import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES } from './lib/scoring'
+import { isListCandidate, leadInfoById, orderUpNext, splitByAvailability } from './lib/taskLists'
 import {
   DEFAULT_HOLD_LABELS,
   DEFAULT_LEAD_TIMES,
-  leadInfo,
   normalizeHoldLabels,
   normalizeLeadTimes,
   withoutHoldLabels,
 } from './lib/leadTime'
-import { DEFAULT_ASSIGNMENT_MODE, passesAssignmentFilter } from './lib/assignment'
+import { DEFAULT_ASSIGNMENT_MODE } from './lib/assignment'
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
 import { placeInUpNextOrder } from './lib/upNextOrder'
 import {
@@ -205,10 +205,6 @@ function loadLeadTimes() {
 }
 
 // Sort key for "Not yet": soonest opening first.
-function opensSortKey(lead) {
-  return lead?.opensAt ? lead.opensAt.getTime() : Number.POSITIVE_INFINITY
-}
-
 function loadHoldLabels() {
   try {
     const raw = localStorage.getItem(HOLD_LABELS_KEY)
@@ -660,86 +656,34 @@ export default function App() {
   // whether it carries conflicting lead labels. Recomputed when tasks
   // refresh, when lead-time settings change, and once a minute.
   const leadById = useMemo(
-    () => Object.fromEntries(tasks.map((t) => [t.id, leadInfo(t, leadTimes, now, holdLabels)])),
+    () => leadInfoById(tasks, { leadTimes, holdLabels, now }),
     [tasks, leadTimes, now, holdLabels],
   )
 
   // Membership (which tasks are in Up Next) comes from the Up Next label,
-  // so it's the same on every device. Order is a local hint layered on top
-  // — tasks with a saved position show in that order; anything labeled
-  // from elsewhere that we have no saved position for is appended, most
-  // urgent first, until it's dragged into a specific spot on this device.
-  // The project filter applies here too, same as the ranked table below —
-  // a task in an unchecked project stays out of view entirely rather than
-  // still showing up just because it's labeled Up Next.
-  const labeledUpNextTasks = useMemo(
-    () =>
-      tasks.filter(
-        (t) => hasUpNextLabel(t) && (visibleProjectIds === null || visibleProjectIds.has(t.project_id)),
-      ),
-    [tasks, visibleProjectIds],
+  // so it's the same on every device; the order is a synced setting. The
+  // project filter applies here too, same as the ranked table below.
+  // How each list is made is in src/lib/taskLists.js.
+  const upNextTasks = useMemo(
+    () => orderUpNext(tasks, { visibleProjectIds, upNextOrder, weights, defaultDurationMinutes, now }),
+    [tasks, visibleProjectIds, upNextOrder, weights, defaultDurationMinutes, now],
   )
 
-  const upNextTasks = useMemo(() => {
-    const labeledIds = new Set(labeledUpNextTasks.map((t) => t.id))
-    const ordered = upNextOrder.filter((id) => labeledIds.has(id)).map((id) => tasksById[id]).filter(Boolean)
-    const orderedIds = new Set(ordered.map((t) => t.id))
-    const unordered = rankTasks(
-      labeledUpNextTasks.filter((t) => !orderedIds.has(t.id)),
-      { weights, defaultDurationMinutes, now },
-    ).map((r) => r.task)
-    return [...ordered, ...unordered]
-  }, [labeledUpNextTasks, upNextOrder, tasksById, weights, defaultDurationMinutes, now])
-
-  const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => {
-      if (hasUpNextLabel(t)) return false
-      // Hiding subtasks applies to the ranked list, On hold and Not yet only — a
-      // subtask you've put in Up Next yourself stays there, the same way Up
-      // Next overrides lead times and holds.
-      if (hideSubtasks && t.parent_id) return false
-      if (visibleProjectIds !== null && !visibleProjectIds.has(t.project_id)) return false
-      if (!passesAssignmentFilter(t, { mode: assignmentMode, project: projectsById[t.project_id], currentUserId })) {
-        return false
-      }
-      return true
-    })
-  }, [tasks, visibleProjectIds, assignmentMode, projectsById, currentUserId, hideSubtasks])
+  const filteredTasks = useMemo(
+    () =>
+      tasks.filter((t) =>
+        isListCandidate(t, { visibleProjectIds, hideSubtasks, assignmentMode, projectsById, currentUserId }),
+      ),
+    [tasks, visibleProjectIds, assignmentMode, projectsById, currentUserId, hideSubtasks],
+  )
 
   const searchedTasks = useMemo(
     () => filteredTasks.filter((t) => taskMatchesSearch(t, searchQuery, { projectsById, sectionsById })),
     [filteredTasks, searchQuery, projectsById, sectionsById],
   )
 
-  // Tasks whose lead time has opened (or that have none) are ranked as usual.
-  // Tasks with a hold label (e.g. "waiting") go in their own "On hold"
-  // section, ranked by score, whatever their dates. The rest wait in "Not
-  // yet", soonest-opening first. Up Next is exempt: putting a task there
-  // yourself overrides its lead time or hold.
-  const ranked = useMemo(
-    () =>
-      rankTasks(
-        searchedTasks.filter((t) => leadById[t.id]?.isAvailable !== false),
-        { weights, defaultDurationMinutes, now },
-      ),
-    [searchedTasks, leadById, weights, defaultDurationMinutes, now],
-  )
-
-  const onHold = useMemo(
-    () =>
-      rankTasks(
-        searchedTasks.filter((t) => leadById[t.id]?.heldBy),
-        { weights, defaultDurationMinutes, now },
-      ),
-    [searchedTasks, leadById, weights, defaultDurationMinutes, now],
-  )
-
-  const notYet = useMemo(
-    () =>
-      rankTasks(
-        searchedTasks.filter((t) => leadById[t.id]?.isAvailable === false && !leadById[t.id]?.heldBy),
-        { weights, defaultDurationMinutes, now },
-      ).sort((a, b) => opensSortKey(leadById[a.task.id]) - opensSortKey(leadById[b.task.id])),
+  const { ranked, onHold, notYet } = useMemo(
+    () => splitByAvailability(searchedTasks, leadById, { weights, defaultDurationMinutes, now }),
     [searchedTasks, leadById, weights, defaultDurationMinutes, now],
   )
 
@@ -1289,6 +1233,7 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         syncStatus={syncStatus}
+        showTrmnl={auth.kind === 'session'}
         weights={weights}
         onWeightsChange={setWeights}
         onResetWeights={() => setWeights(DEFAULT_WEIGHTS)}

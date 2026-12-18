@@ -8,6 +8,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { cookie, isOwnPost, json, readCookie, redirect } from './http.js'
 import { randomToken, sha256 } from './store.js'
+import { hasTrmnlKey } from './trmnlKeys.js'
 
 const AUTHORIZE_URL = 'https://app.todoist.com/oauth/authorize'
 const TOKEN_URL = 'https://api.todoist.com/oauth/access_token'
@@ -140,7 +141,10 @@ export async function logout(request, deps) {
       ['ZREMRANGEBYSCORE', sessionsKey(store, session.userId), '-inf', deps.now()],
       ['ZCARD', sessionsKey(store, session.userId)],
     ])
-    if (remaining === 0) await store.run('DEL', authKey(store, session.userId))
+    // A TRMNL key keeps the access alive, so the screen keeps working.
+    if (remaining === 0 && !(await hasTrmnlKey(store, session.userId))) {
+      await store.run('DEL', authKey(store, session.userId))
+    }
   }
   return json(200, { ok: true }, clear)
 }
@@ -154,6 +158,23 @@ export async function findSession(request, { config, store }) {
   if (!userId) return null
   const auth = await loadAuth(store, userId)
   return auth && isAllowed(config, auth.email) ? { id, userId: String(userId), auth } : null
+}
+
+// For calling Todoist from the server (see src/api/todoist.js), as someone
+// who isn't here: renews the access token the same way signed-in devices do.
+// Null if the access is gone or their email is no longer allowed.
+export async function serverTodoistAuth(deps, userId) {
+  const auth = await loadAuth(deps.store, userId)
+  if (!auth || !isAllowed(deps.config, auth.email)) return null
+  return {
+    kind: 'session',
+    fetch: deps.fetch,
+    getToken: async (rejected) => {
+      const current = await currentAuth(deps, { userId, auth: (await loadAuth(deps.store, userId)) ?? auth }, rejected)
+      if (!current) throw new Error('signed-out')
+      return current.accessToken
+    },
+  }
 }
 
 export const signedOut = () => json(401, { error: 'signed-out' }, [cookie(SESSION_COOKIE, '', 0)])

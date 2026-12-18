@@ -1,0 +1,10 @@
+<div class="item">
+  <div class="meta"><span class="index">{{ forloop.index }}</span></div>
+  <div class="content">
+    <span class="title TITLE_SIZE" data-clamp="{% if mode == 'top' %}TOP_LINES{% else %}TITLE_LINES{% endif %}">{{ task.title }}</span>
+    <div class="flex flex--row flex--center-y gap--xsmall">
+      {% if task.priority == 'P1' %}<span class="label label--small label--filled">P1</span>{% elsif task.priority == 'P2' %}<span class="label label--small label--outline">P2</span>{% elsif task.has_priority %}<span class="label label--small label--underline">{{ task.priority }}</span>{% endif %}
+      <span class="description DESC_SIZE" data-clamp="1">{{ task.project }}{% if task.due != '' %} · {% if task.overdue %}<b>{{ task.due }}</b>{% else %}{{ task.due }}{% endif %}{% endif %}</span>
+    </div>
+  </div>
+</div>

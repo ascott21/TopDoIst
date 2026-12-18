@@ -196,6 +196,33 @@ select {
   border-color: var(--text);
 }
 
+/* Settings → TRMNL */
+.trmnl-key-row {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.trmnl-key-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.trmnl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.trmnl-settings a {
+  color: var(--accent);
+}
+
 /* App shell */
 .app {
   max-width: 640px;
