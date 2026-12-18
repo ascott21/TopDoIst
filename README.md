@@ -292,15 +292,19 @@ labels and shared-project rule all apply, as in the app.
 3. On trmnl.com, go to Plugins → Private Plugin → **Import new**, and pick the
    downloaded file.
 4. In the new plugin's settings, paste the key into **TopDoist key** and save.
-   Reopen the settings and pick what to show under **Show**, then save again.
-5. Add the plugin to a playlist, or to a mashup for a half or quarter screen.
+5. Pick what to show, either in TopDoist (Settings → TRMNL → **Show on the
+   screen**) or in the plugin's **Show** setting on trmnl.com. The plugin's
+   choice wins when it's set; leave it empty to use TopDoist's.
+6. Add the plugin to a playlist, or to a mashup for a half or quarter screen.
 
 TRMNL fetches every 15 minutes, so changes show up at the next refresh.
 Replacing or deleting the key in TopDoist disconnects the screen. Problems
 (a deleted key, Todoist being down) are shown on the screen itself.
 
 **How it works.** TRMNL fetches `GET /api/trmnl?show=…` with the key, and
-`/api/trmnl/options` fills the Show list. The server ranks your tasks with the
+`/api/trmnl/options` fills the Show list; the key reaches it in the address
+(`?key={{topdoist_key}}`) or the body. If it can't find a key, its one option
+names the fields TRMNL sent (never their values), to help diagnose. The server ranks your tasks with the
 same code as the app (`src/lib/taskLists.js`), in your Todoist time zone. Only
 a hash of the key is stored, and a key keeps the server's Todoist access alive
 even when no device is signed in.
