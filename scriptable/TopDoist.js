@@ -127,7 +127,9 @@ async function buildWidget(family) {
   return widget
 }
 
-// "UP NEXT  3 tasks ··· Work", with Up Next in a solid red pill.
+// "UP NEXT  3 tasks ··· Work". Up Next is bold red in an outline; Top tasks
+// is plain grey. No filled shapes: tinted and clear Home Screens paint
+// everything in one color, which would hide text on a filled pill.
 function addHeading(widget, data) {
   const row = widget.addStack()
   row.layoutHorizontally()
@@ -135,16 +137,15 @@ function addHeading(widget, data) {
   const upNext = data.mode === 'up_next'
   if (data.mode === 'up_next' || data.mode === 'top') {
     const pill = row.addStack()
-    pill.setPadding(2, 6, 2, 6)
-    pill.cornerRadius = 4
-    if (upNext) pill.backgroundColor = RED
-    else {
-      pill.borderWidth = 1
-      pill.borderColor = MUTED
+    if (upNext) {
+      pill.setPadding(1, 5, 1, 5)
+      pill.cornerRadius = 4
+      pill.borderWidth = 2
+      pill.borderColor = RED
     }
     const label = pill.addText(upNext ? 'UP NEXT' : 'TOP TASKS')
-    label.font = Font.boldSystemFont(10)
-    label.textColor = upNext ? Color.white() : TEXT
+    label.font = upNext ? Font.heavySystemFont(11) : Font.semiboldSystemFont(10)
+    label.textColor = upNext ? RED : MUTED
     row.addSpacer(6)
     const count = row.addText(upNext ? `${data.count} ${data.count === 1 ? 'task' : 'tasks'}` : 'Nothing in Up Next')
     count.font = Font.mediumSystemFont(11)
