@@ -217,15 +217,7 @@ function lockScreen(widget, data) {
   heading.lineLimit = 1
   const title = widget.addText(first ? first.title : data.mode === 'empty' ? 'All clear' : data.error)
   title.font = Font.semiboldSystemFont(17)
-  title.lineLimit = first ? 1 : 2
-  if (first) {
-    const details = [first.has_priority ? first.priority : '', first.due || first.project].filter(Boolean).join(' · ')
-    if (details) {
-      const line = widget.addText(details)
-      line.font = Font.systemFont(14)
-      line.lineLimit = 1
-    }
-  }
+  title.lineLimit = 2
   widget.url = first?.url
   return widget
 }

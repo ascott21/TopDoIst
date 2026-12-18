@@ -315,7 +315,7 @@ the four layouts and `public/topdoist-trmnl.zip`.
 `scriptable/TopDoist.js` is a widget for [Scriptable](https://scriptable.app)
 (free) showing the same list as the TRMNL screen: a group's Up Next tasks, or
 its top three when Up Next is empty. It comes in medium (3 tasks), large (5)
-and Lock Screen sizes (the top task, styled like the built-in widgets), in
+and Lock Screen sizes (the top task's name, styled like the built-in widgets), in
 light and dark. Tapping a task opens it in Todoist.
 
 1. In Scriptable, make a new script named **TopDoist** and paste in the file.
