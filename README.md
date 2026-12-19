@@ -577,8 +577,10 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   (both adjustable). Week headers show the same totals. Click a day
   to see which tasks are claiming its time and which events count (ignored
   events are struck through with the reason). Today's list drops each event
-  once it's over. A day's tasks show just their names; tap the space to the
-  right of a name (or its arrow) for the details: due date, total time
+  once it's over. A day's tasks show just their names, each marked when
+  that day is its due day (a ringed amber dot) or after it (a red "!" —
+  overdue, or rolled over from a day that's over). Tap the space to the
+  right of a name (or its arrow) for the details: priority, due date, total time
   ("30m total (default)" when it's using the default duration) and a small
   bar for a task split over several days — one segment per session, as wide
   as its share of the hours, this session dark, earlier ones light and later

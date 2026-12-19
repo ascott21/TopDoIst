@@ -144,7 +144,37 @@ function SessionMarker({ item, session, label }) {
 
 // One task in a day's list: just its name until opened (the space right of
 // the title, a button at least 44px wide, toggles the details).
-function AllocRow({ item, hours, session, todayKey, open, onToggle, isHit, openInDesktopApp, completingIds, onComplete }) {
+// Before a task's name in a day's list: whether this is the day it's due
+// (a ringed dot) or a day after it was due (a red "!") — overdue work, or
+// work that had to roll over from a day that's already over. Otherwise an
+// empty slot, so names stay lined up.
+function DueMarker({ item, dayKeyOf, todayKey }) {
+  const when = dueLabel(item, todayKey)
+  if (dayKeyOf === item.dueKey) {
+    return (
+      <span className="fc-due-mark fc-due-today" role="img" aria-label={`Due this day (${when})`} title={`Due this day — ${when}`}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <circle cx="8" cy="8" r="2.6" fill="currentColor" />
+        </svg>
+      </span>
+    )
+  }
+  if (dayKeyOf > item.dueKey) {
+    return (
+      <span className="fc-due-mark fc-due-past" role="img" aria-label={`Past due (was due ${when})`} title={`Past due — was due ${when}`}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+          <path d="M8 4.2v4.6" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="8" cy="11.6" r="1.05" fill="#fff" />
+        </svg>
+      </span>
+    )
+  }
+  return <span className="fc-due-mark" aria-hidden="true" />
+}
+
+function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, isHit, openInDesktopApp, completingIds, onComplete }) {
   const words = partWords(item, session, todayKey)
   const detailsId = `fc-alloc-${item.id}-${session}`
   return (
@@ -152,7 +182,7 @@ function AllocRow({ item, hours, session, todayKey, open, onToggle, isHit, openI
       <div className="fc-alloc-line">
         <span className="fc-alloc-hours">{formatHours(hours)}</span>
         <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
-        <PriorityDot priority={item.task.priority} />
+        <DueMarker item={item} dayKeyOf={dayKeyOf} todayKey={todayKey} />
         <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} className="fc-alloc-link" />
         <button
           type="button"
@@ -169,6 +199,7 @@ function AllocRow({ item, hours, session, todayKey, open, onToggle, isHit, openI
       </div>
       {open && (
         <div className="fc-alloc-meta" id={detailsId}>
+          <PriorityDot priority={item.task.priority} />
           <SessionMarker item={item} session={session} label={words ?? 'whole task'} />
           {words && <span className="fc-part-words">{words}</span>}
           {item.isAsap && !item.rolledOver ? (
@@ -219,6 +250,7 @@ function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete,
               item={item}
               hours={hours}
               session={session}
+              dayKeyOf={day.key}
               todayKey={todayKey}
               open={isRowOpen(day.key, item)}
               onToggle={() => onToggleRow(day.key, item)}

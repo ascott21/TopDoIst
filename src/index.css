@@ -1028,6 +1028,8 @@ select {
   --fc-hit-border: #c9daf6;
   --fc-hit-ink: #1c4f9c;
   --fc-part-prev: #a9c4ef;
+  /* Darker than the yellow-day color, so the small marker stays visible. */
+  --fc-due: #b86e00;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1043,6 +1045,7 @@ select {
     --fc-hit-border: #2d4670;
     --fc-hit-ink: #8fb4f5;
     --fc-part-prev: #3d5f94;
+    --fc-due: #f0a54a;
   }
 }
 
@@ -1488,6 +1491,21 @@ select {
   text-decoration: underline;
 }
 
+/* Due this day (ringed dot) or past due (red "!"), before the name. */
+.fc-due-mark {
+  display: inline-flex;
+  width: 12px;
+  flex-shrink: 0;
+}
+
+.fc-due-today {
+  color: var(--fc-due);
+}
+
+.fc-due-past {
+  color: var(--fc-red);
+}
+
 /* The rest of the line, right of the title, toggles the details. */
 .fc-alloc-more {
   flex: 1 0 44px;
@@ -1610,8 +1628,8 @@ select {
   gap: 0.25rem 0.6rem;
   font-size: 0.74rem;
   color: var(--text-muted);
-  /* Lined up under the priority dot. */
-  padding: 0 0.5rem 0.4rem 5.35rem;
+  /* Lined up under the due marker. */
+  padding: 0 0.5rem 0.4rem 5.25rem;
 }
 
 .fc-tag {
