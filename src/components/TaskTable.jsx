@@ -7,7 +7,7 @@ import LeadConflictFlag from './LeadConflictFlag'
 import { formatMinutes } from '../lib/duration'
 import { taskUrl, formatProjectMeta, formatDue, formatOpens, isOverdue } from '../lib/taskDisplay'
 
-function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById, isCompleting, onComplete, hasComments, hasSubtasks, openInDesktopApp }) {
+function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById, isCompleting, onComplete, hasComments, hasSubtasks, openInDesktopApp, onWhen, whenTip }) {
   // Deliberately not sortable — this list is algorithmically ranked, not
   // manually reorderable. Dragging one out just needs a source; where it's
   // dropped (Up Next) is what makes it sortable.
@@ -67,6 +67,7 @@ function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById,
           <PriorityDot priority={task.priority} />
           <span className="task-meta-project">{formatProjectMeta(task, projectsById, sectionsById)}</span>
           <DurationChip task={task} />
+          {onWhen && <WhenButton task={task} onWhen={onWhen} tip={whenTip?.(task.id)} />}
           <TaskIndicators hasDescription={!!task.description?.trim()} hasComments={hasComments} hasSubtasks={hasSubtasks} />
           <LeadConflictFlag lead={lead} />
         </div>
@@ -85,6 +86,31 @@ function TaskRow({ task, breakdown, lead, showOpens, projectsById, sectionsById,
   )
 }
 
+// A small calendar after the duration: opens the Forecast with this task
+// searched for. Its tip says when it was planned the last time the
+// Forecast was open.
+function WhenButton({ task, onWhen, tip }) {
+  const label = tip ? `${tip} — open in the Forecast` : 'When will I work on this? Open in the Forecast'
+  return (
+    <button
+      type="button"
+      className="task-when"
+      title={label}
+      aria-label={`When will I work on ${task.content}? ${tip ? `${tip}. ` : ''}Opens the Forecast`}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onWhen(task.id)
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <path d="M2.5 6.6h11M5.5 2v3M10.5 2v3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    </button>
+  )
+}
+
 export default function TaskTable({
   ranked,
   projectsById,
@@ -97,6 +123,8 @@ export default function TaskTable({
   openInDesktopApp,
   leadById,
   showOpens = false,
+  onWhen,
+  whenTip,
 }) {
   if (ranked.length === 0) {
     if (emptyMessage === null) return null
@@ -127,6 +155,8 @@ export default function TaskTable({
             hasComments={taskIdsWithComments.has(task.id)}
             hasSubtasks={taskIdsWithSubtasks.has(task.id)}
             openInDesktopApp={openInDesktopApp}
+            onWhen={onWhen}
+            whenTip={whenTip}
           />
         ))}
       </tbody>

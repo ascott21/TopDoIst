@@ -58,6 +58,7 @@ import DropSection from './components/DropSection'
 import ForecastView from './components/ForecastView'
 import ForecastSettings from './components/ForecastSettings'
 import { loadPlan, savePlan } from './lib/forecast/blocks'
+import { plannedSpan } from './lib/forecast/lookup'
 import { buildForecast } from './lib/forecast/engine'
 import { expandCalendar } from './lib/forecast/ical'
 import { addDays, dayKey, keyToDate } from './lib/forecast/days'
@@ -89,6 +90,7 @@ const WEIGHTS_KEY = 'topdoist:weights'
 const DEFAULT_DURATION_KEY = 'topdoist:defaultDurationMinutes'
 // Which view is showing: the ranked task list or the workload forecast.
 const VIEW_KEY = 'topdoist:view'
+const WHEN_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 // Calendar events are expanded this far ahead — enough for the forecast's
 // longest look-ahead (it extends past the horizon to cover task windows).
 const CALENDAR_DAYS = 190
@@ -323,6 +325,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [view, setView] = useState(loadView)
+  // The task searched for on the Forecast ("when will I work on X?"); also
+  // set by a task's When? button on the Tasks view. Not saved.
+  const [forecastTaskId, setForecastTaskId] = useState(null)
   const [forecastSettings, setForecastSettings] = useState(loadForecastSettings)
   const [forecastSettingsOpen, setForecastSettingsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -740,6 +745,21 @@ export default function App() {
     savePlan(forecast.plan)
   }, [forecast, forecastReady])
 
+  // A task's When? button: the Forecast, with that task searched for.
+  function showInForecast(taskId) {
+    setForecastTaskId(taskId)
+    setView('forecast')
+    window.scrollTo({ top: 0 })
+  }
+  // Its tip, from the plan the Forecast last showed (it isn't worked out
+  // while the Tasks view is open).
+  const whenTip = (taskId) => {
+    const span = plannedSpan(forecastPlan.current, taskId, todayKey)
+    if (!span) return null
+    const fmt = (key) => WHEN_FORMAT.format(keyToDate(key))
+    return span.first === span.last ? `Planned ${fmt(span.first)}` : `Planned ${fmt(span.first)} → ${fmt(span.last)}`
+  }
+
   // Purely local — where a task sits within Up Next isn't something
   // Todoist's API can store, so reordering never touches the network.
   // `targetIndex` is a position among the tasks on screen; any hidden by the
@@ -1083,6 +1103,11 @@ export default function App() {
           openInDesktopApp={openInDesktopApp}
           completingIds={completingIds}
           onComplete={handleComplete}
+          tasks={tasks}
+          projectsById={projectsById}
+          sectionsById={sectionsById}
+          selectedTaskId={forecastTaskId}
+          onSelectTask={setForecastTaskId}
         />
       )}
 
@@ -1172,6 +1197,8 @@ export default function App() {
                   }
                   openInDesktopApp={openInDesktopApp}
                   leadById={leadById}
+                  onWhen={showInForecast}
+                  whenTip={whenTip}
                 />
               )}
             </DropSection>
@@ -1196,6 +1223,8 @@ export default function App() {
                     emptyMessage={null}
                     openInDesktopApp={openInDesktopApp}
                     leadById={leadById}
+                    onWhen={showInForecast}
+                    whenTip={whenTip}
                   />
                 )}
               </section>
@@ -1221,6 +1250,8 @@ export default function App() {
                     emptyMessage={null}
                     openInDesktopApp={openInDesktopApp}
                     leadById={leadById}
+                    onWhen={showInForecast}
+                    whenTip={whenTip}
                     showOpens
                   />
                 )}

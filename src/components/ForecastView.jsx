@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
-import { taskUrl, formatDue } from '../lib/taskDisplay'
+import { hitDays, lookupTask, searchTasks, sessionBar, sessionPart } from '../lib/forecast/lookup'
+import { formatMinutes, formatTaskDuration } from '../lib/duration'
+import { taskUrl, formatDue, formatProjectMeta, isOverdue } from '../lib/taskDisplay'
 import CompleteCheckbox from './CompleteCheckbox'
 import PriorityDot from './PriorityDot'
 import SectionToggle from './SectionToggle'
 
-// Which Forecast sections are collapsed (Crunches, Start by, and weeks as
+// Which Forecast sections are collapsed (Crunches, and weeks as
 // "week:YYYY-MM-DD" of their Monday). Everything starts open; remembered in
 // this browser like the Tasks view's sections.
 const COLLAPSED_KEY = 'topdoist:forecastCollapsed'
@@ -54,9 +56,10 @@ function formatSignedHours(h) {
   return h < -0.004 ? `−${formatHours(-h)}` : formatHours(h)
 }
 
-function TaskLink({ task, openInDesktopApp }) {
+function TaskLink({ task, openInDesktopApp, className }) {
   return (
     <a
+      className={className}
       href={taskUrl(task, { desktopApp: openInDesktopApp })}
       {...(openInDesktopApp ? {} : { target: '_blank', rel: 'noreferrer' })}
     >
@@ -77,7 +80,7 @@ function ForecastCheck({ item, completingIds, onComplete }) {
 // The day's work window as one bar: meetings, short gaps, reserved time,
 // then tasks and their buffer against what's left. Anything past capacity is shown as
 // an overflow note rather than stretching the bar.
-function DayBar({ day }) {
+function DayBar({ day, hitHours = 0 }) {
   // Scaled to the whole work day, so today's bar lines up with the others;
   // the part already gone by is hatched at the start.
   const total = (day.workMinutes + day.elapsedMinutes) / 60
@@ -85,12 +88,15 @@ function DayBar({ day }) {
   const capacity = day.capacityHours
   const placed = Math.min(day.taskHours, capacity)
   const buffer = Math.min(day.bufferHours, capacity - placed)
+  // A searched-for task's share of the day is outlined, the rest faded.
+  const hit = Math.min(hitHours, placed)
   const segments = [
     ['past', day.elapsedMinutes / 60],
     ['meetings', day.meetingMinutes / 60],
     ['gaps', day.gapMinutes / 60],
     ['reserved', day.reservedMinutes / 60],
-    [`tasks fc-${day.status}`, placed],
+    [`tasks fc-${day.status} fc-seg-hit`, hit],
+    [`tasks fc-${day.status}${hit > 0 ? ' fc-seg-faded' : ''}`, placed - hit],
     [`buffer fc-${day.status}`, buffer],
     ['free', Math.max(0, capacity - placed - buffer)],
   ]
@@ -114,7 +120,111 @@ function eventTime(ev, dayDate) {
   return `${startsBefore ? '…' : TIME_FORMAT.format(start)}–${endsAfter ? '…' : TIME_FORMAT.format(end)}`
 }
 
-function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete }) {
+// "part 2 of 3 · next Thu, Dec 24" / "part 3 of 3 · final block"; null for
+// a task done in one session.
+function partWords(item, session, todayKey) {
+  const { index, count, next } = sessionPart(item, session)
+  if (count < 2) return null
+  return `part ${index + 1} of ${count} · ${next ? `next ${dayLabel(next.key, todayKey)}` : 'final block'}`
+}
+
+// A bar the width of the whole task, one segment per session sized by its
+// share of the hours: earlier sessions light, this one dark, later ones
+// outlined. One solid bar = the whole task in this session.
+function SessionMarker({ item, session, label }) {
+  const segs = sessionBar(item.sessions, Math.max(0, session))
+  return (
+    <span className="fc-part-bar" role="img" aria-label={label} title={label}>
+      {segs.map((sg, i) => (
+        <span key={i} className={`fc-part-seg fc-part-${sg.kind}`} style={{ width: `${sg.width}px` }} />
+      ))}
+    </span>
+  )
+}
+
+// One task in a day's list: just its name until opened (the space right of
+// the title, a button at least 44px wide, toggles the details).
+// Before a task's name in a day's list: whether this is the day it's due
+// (a ringed dot) or a day after it was due (a red "!") — overdue work, or
+// work that had to roll over from a day that's already over. Otherwise an
+// empty slot, so names stay lined up.
+function DueMarker({ item, dayKeyOf, todayKey }) {
+  const when = dueLabel(item, todayKey)
+  if (dayKeyOf === item.dueKey) {
+    return (
+      <span className="fc-due-mark fc-due-today" role="img" aria-label={`Due this day (${when})`} title={`Due this day — ${when}`}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <circle cx="8" cy="8" r="2.6" fill="currentColor" />
+        </svg>
+      </span>
+    )
+  }
+  if (dayKeyOf > item.dueKey) {
+    return (
+      <span className="fc-due-mark fc-due-past" role="img" aria-label={`Past due (was due ${when})`} title={`Past due — was due ${when}`}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+          <path d="M8 4.2v4.6" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="8" cy="11.6" r="1.05" fill="#fff" />
+        </svg>
+      </span>
+    )
+  }
+  return <span className="fc-due-mark" aria-hidden="true" />
+}
+
+function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, isHit, openInDesktopApp, completingIds, onComplete }) {
+  const words = partWords(item, session, todayKey)
+  const detailsId = `fc-alloc-${item.id}-${session}`
+  return (
+    <li className={['fc-alloc', isHit ? 'is-hit' : '', completingIds.has(item.task.id) ? 'is-completing' : ''].filter(Boolean).join(' ')}>
+      <div className="fc-alloc-line">
+        <span className="fc-alloc-hours">{formatHours(hours)}</span>
+        <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
+        <DueMarker item={item} dayKeyOf={dayKeyOf} todayKey={todayKey} />
+        <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} className="fc-alloc-link" />
+        <button
+          type="button"
+          className="fc-alloc-more"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          aria-label={`${open ? 'Hide' : 'Show'} details for ${item.task.content}`}
+          onClick={onToggle}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" className={open ? 'is-open' : ''}>
+            <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+      {open && (
+        <div className="fc-alloc-meta" id={detailsId}>
+          <PriorityDot priority={item.task.priority} />
+          <SessionMarker item={item} session={session} label={words ?? 'whole task'} />
+          {words && <span className="fc-part-words">{words}</span>}
+          {item.isAsap && !item.rolledOver ? (
+            <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
+          ) : (
+            <span>due {dueLabel(item, todayKey)}</span>
+          )}
+          <span>
+            {formatHours(item.taskHours)} total{item.usedDefault ? ' (default)' : ''}
+          </span>
+          {item.held && <span className="fc-tag">on hold</span>}
+          {item.occurrence > 0 && <span className="fc-tag">repeat</span>}
+          {item.preds.length > 0 && (
+            <span className="fc-tag" title={item.preds.map((p) => p.task.content).join('\n')}>
+              after {item.preds.length === 1 ? item.preds[0].task.content : `${item.preds.length} blockers`}
+            </span>
+          )}
+          {item.squeezed && <span className="fc-tag fc-tag-red">chain can't fit before due</span>}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete, isRowOpen, onToggleRow, selectedTaskId }) {
   const events = day.events.filter((e) => !e.allDay || e.busy || e.reason !== 'free')
   return (
     <div className="fc-detail">
@@ -134,39 +244,28 @@ function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete 
 
       {day.allocations.length > 0 && (
         <ul className="fc-alloc-list">
-          {day.allocations.map(({ item, hours }) => (
-            <li key={item.id} className={`fc-alloc${completingIds.has(item.task.id) ? ' is-completing' : ''}`}>
-              <span className="fc-alloc-hours">{formatHours(hours)}</span>
-              <span className="fc-alloc-body">
-                <span className="fc-alloc-title">
-                  <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
-                  <PriorityDot priority={item.task.priority} />
-                  <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />
-                </span>
-                <span className="fc-alloc-meta">
-                  {item.isAsap && !item.rolledOver ? (
-                    <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
-                  ) : (
-                    <span>due {dueLabel(item, todayKey)}</span>
-                  )}
-                  <span>{formatHours(item.taskHours)} total</span>
-                  {item.held && <span className="fc-tag">on hold</span>}
-                  {item.occurrence > 0 && <span className="fc-tag">repeat</span>}
-                  {item.usedDefault && <span className="fc-tag">default estimate</span>}
-                  {item.preds.length > 0 && (
-                    <span className="fc-tag" title={item.preds.map((p) => p.task.content).join('\n')}>
-                      after {item.preds.length === 1 ? item.preds[0].task.content : `${item.preds.length} blockers`}
-                    </span>
-                  )}
-                  {item.squeezed && <span className="fc-tag fc-tag-red">chain can't fit before due</span>}
-                </span>
-              </span>
-            </li>
+          {day.allocations.map(({ item, hours, session }) => (
+            <AllocRow
+              key={item.id}
+              item={item}
+              hours={hours}
+              session={session}
+              dayKeyOf={day.key}
+              todayKey={todayKey}
+              open={isRowOpen(day.key, item)}
+              onToggle={() => onToggleRow(day.key, item)}
+              isHit={item.task.id === selectedTaskId}
+              openInDesktopApp={openInDesktopApp}
+              completingIds={completingIds}
+              onComplete={onComplete}
+            />
           ))}
           {day.bufferHours > 0.004 && (
             <li className="fc-alloc fc-alloc-buffer">
-              <span className="fc-alloc-hours">{formatHours(day.bufferHours)}</span>
-              <span className="fc-alloc-body">Buffer for unplanned work</span>
+              <div className="fc-alloc-line">
+                <span className="fc-alloc-hours">{formatHours(day.bufferHours)}</span>
+                <span>Buffer for unplanned work</span>
+              </div>
             </li>
           )}
         </ul>
@@ -187,13 +286,17 @@ function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete 
   )
 }
 
-function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer, completingIds, onComplete }) {
+function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer, completingIds, onComplete, hitHours, dimmed, rowProps }) {
   const noTaskTime = day.capacityHours <= 0.01 && day.taskHours <= 0.05
+  const isHit = hitHours > 0
   return (
-    <li className={`fc-day fc-day-${day.status}`}>
+    <li className={['fc-day', `fc-day-${day.status}`, isHit ? 'is-hit' : '', dimmed ? 'is-dimmed' : ''].filter(Boolean).join(' ')}>
       <button type="button" className="fc-day-head fc-grid" aria-expanded={expanded} onClick={onToggle}>
-        <span className="fc-day-name">{dayLabel(day.key, todayKey)}</span>
-        <DayBar day={day} />
+        <span className="fc-day-name">
+          {isHit && <span className="fc-hit-dot" aria-hidden="true" />}
+          {dayLabel(day.key, todayKey)}
+        </span>
+        <DayBar day={day} hitHours={hitHours} />
         {noTaskTime ? (
           <span className="fc-day-none fc-muted">{day.isWorkday ? 'no task time' : 'off'}</span>
         ) : (
@@ -222,9 +325,250 @@ function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffe
           openInDesktopApp={openInDesktopApp}
           completingIds={completingIds}
           onComplete={onComplete}
+          {...rowProps}
         />
       )}
     </li>
+  )
+}
+
+// ---- Search ------------------------------------------------------------------
+
+function shortRange(a, b) {
+  const da = keyToDate(a)
+  if (a === b) return DAY_FORMAT.format(da)
+  const db = keyToDate(b)
+  return da.getMonth() === db.getMonth()
+    ? `${SHORT_DATE.format(da)}–${db.getDate()}`
+    : `${SHORT_DATE.format(da)} – ${SHORT_DATE.format(db)}`
+}
+
+// The short answer shown beside each suggestion.
+function searchHint(task, result, forecast) {
+  switch (result.status) {
+    case 'planned': {
+      const { sessions, laterHours, first } = result
+      if (!sessions.length) return { text: `after ${SHORT_DATE.format(keyToDate(forecast.horizonEndKey))}` }
+      const range = shortRange(sessions[0].key, sessions[sessions.length - 1].key) + (laterHours > 0 ? ' +' : '')
+      if (first.isAsap && !first.rolledOver) return { text: `overdue · ${range}`, tone: 'red' }
+      if (task.due?.is_recurring) return { text: `repeats · ${range}`, tone: 'blue' }
+      return { text: range, tone: 'blue' }
+    }
+    case 'held':
+      return { text: 'on hold' }
+    case 'undated':
+      return { text: 'no due date' }
+    case 'viaSubtasks':
+      return { text: 'via subtasks' }
+    case 'none':
+      return { text: 'nothing planned' }
+    default:
+      return { text: 'not in Forecast' }
+  }
+}
+
+function dueText(task, todayKey) {
+  if (!task.due?.date) return null
+  const key = task.due.date.slice(0, 10)
+  const day = key === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(key))
+  const time = task.due.date.length > 10 ? ` at ${TIME_FORMAT.format(new Date(task.due.date))}` : ''
+  return isOverdue(task.due) ? { text: `overdue · ${day}${time}`, overdue: true } : { text: `due ${day}${time}` }
+}
+
+// What the search found: the task, a line like the rest of the app (project,
+// duration, due date, status), and when its work sessions are — or why the
+// forecast doesn't have it.
+function SearchResult({ task, result, forecast, settings, projectsById, sectionsById, todayKey, openInDesktopApp, onOpenSettings }) {
+  const own = formatTaskDuration(task)
+  const duration = own ?? (settings.defaultDurationMinutes > 0 ? `${formatMinutes(settings.defaultDurationMinutes)} (default)` : null)
+  const due = dueText(task, todayKey)
+  const first = result.first
+  const tags = []
+  if (task.due?.is_recurring) tags.push('repeats')
+  if (first?.held) tags.push('on hold')
+  if (first?.preds.length) {
+    tags.push(first.preds.length === 1 ? `after ${first.preds[0].task.content}` : `after ${first.preds.length} blockers`)
+  }
+  for (const b of first?.externalBlockers ?? []) tags.push(`after ${b.content}`)
+
+  let reason = null
+  let action = null
+  const project = projectsById[task.project_id]?.name ?? 'Its project'
+  switch (result.status) {
+    case 'planned':
+      if (!result.sessions.length && !result.laterHours) reason = `Nothing planned for it in the next ${settings.horizonWeeks} weeks.`
+      break
+    case 'held':
+      reason = settings.includeHeld
+        ? "On hold with no due date, so the Forecast doesn't count it."
+        : "On hold, so the Forecast doesn't count it."
+      if (!settings.includeHeld) action = 'Forecast settings'
+      break
+    case 'undated':
+      reason = "Not planned: it has no due date, so the Forecast doesn't count it."
+      break
+    case 'viaSubtasks':
+      reason = 'Planned through its subtasks: its own estimate is all in them.'
+      break
+    case 'notAssigned':
+      reason = "Not in the Forecast: it's assigned to someone else."
+      break
+    case 'notInProjects':
+      reason = `Not in the Forecast: ${project} isn't one of its projects.`
+      action = 'Change Forecast projects'
+      break
+    default:
+      reason = `Nothing to plan for it in the next ${settings.horizonWeeks} weeks.`
+  }
+
+  return (
+    <section className={`fc-result${result.status === 'planned' ? ' is-planned' : ''}`} aria-live="polite">
+      <TaskLink task={task} openInDesktopApp={openInDesktopApp} className="fc-result-title" />
+      <div className="fc-result-sub">
+        <PriorityDot priority={task.priority} />
+        <span>{formatProjectMeta(task, projectsById, sectionsById)}</span>
+        {duration && (
+          <span className="task-duration">
+            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <path d="M8 4.8V8l2.2 1.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {duration}
+          </span>
+        )}
+        {due && <span className={due.overdue ? 'fc-result-overdue' : undefined}>{due.text}</span>}
+        {tags.map((t) => (
+          <span key={t} className="fc-tag">
+            {t}
+          </span>
+        ))}
+      </div>
+      {result.status === 'planned' && (result.sessions.length > 0 || result.laterHours > 0) && (
+        <ul className="fc-sessions">
+          {result.sessions.map((s) => (
+            <li key={s.key}>
+              <span className="fc-session-day">{dayLabel(s.key, todayKey)}</span>
+              <strong>{formatHours(s.hours)}</strong>
+            </li>
+          ))}
+          {result.laterHours > 0 && (
+            <li className="fc-session-later">
+              <span className="fc-session-day">After {SHORT_DATE.format(keyToDate(forecast.horizonEndKey))}</span>
+              <strong>{formatHours(result.laterHours)}</strong> · past the {settings.horizonWeeks}-week forecast
+            </li>
+          )}
+        </ul>
+      )}
+      {reason && <p className="fc-result-reason">{reason}</p>}
+      {action && (
+        <button type="button" className="link-button fc-result-action" onClick={onOpenSettings}>
+          {action}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect }) {
+  const [query, setQuery] = useState(selectedTask?.content ?? '')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  // Picked from elsewhere (the When? button on Tasks): show its name.
+  const shownId = useRef(selectedTask?.id ?? null)
+  useEffect(() => {
+    if ((selectedTask?.id ?? null) === shownId.current) return
+    shownId.current = selectedTask?.id ?? null
+    setQuery(selectedTask?.content ?? '')
+  }, [selectedTask])
+
+  const matches = useMemo(() => (open ? searchTasks(tasks, query, projectsById) : []), [open, tasks, query, projectsById])
+  const pick = (task) => {
+    shownId.current = task.id
+    setQuery(task.content)
+    setOpen(false)
+    onSelect(task.id)
+  }
+  const clear = () => {
+    shownId.current = null
+    setQuery('')
+    setOpen(false)
+    onSelect(null)
+  }
+  const listId = 'fc-search-list'
+  const showList = open && query.trim() !== ''
+
+  return (
+    <div className="fc-search">
+      <div className="search-bar">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={showList}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={showList && matches[active] ? `fc-sug-${matches[active].id}` : undefined}
+          aria-label="Find a task in the forecast"
+          placeholder="When will I work on…?"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setActive(0)
+            setOpen(true)
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && matches.length) {
+              e.preventDefault()
+              setOpen(true)
+              setActive((i) => (i + 1) % matches.length)
+            } else if (e.key === 'ArrowUp' && matches.length) {
+              e.preventDefault()
+              setActive((i) => (i - 1 + matches.length) % matches.length)
+            } else if (e.key === 'Enter' && showList && matches[active]) {
+              e.preventDefault()
+              pick(matches[active])
+            } else if (e.key === 'Escape') {
+              if (showList) setOpen(false)
+              else if (query) clear()
+            }
+          }}
+        />
+        {(query || selectedTask) && (
+          <button type="button" className="icon-button" onClick={clear} aria-label="Clear search">
+            ×
+          </button>
+        )}
+      </div>
+      {showList && (
+        <ul className="fc-sugs" id={listId} role="listbox" aria-label="Matching tasks">
+          {matches.map((task, i) => {
+            const hint = searchHint(task, lookupTask(task, forecast), forecast)
+            return (
+              <li
+                key={task.id}
+                id={`fc-sug-${task.id}`}
+                role="option"
+                aria-selected={i === active}
+                className={`fc-sug${i === active ? ' is-active' : ''}`}
+                // Keep focus in the box, so blur doesn't close the list first.
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(task)}
+              >
+                <PriorityDot priority={task.priority} />
+                <span className="fc-sug-text">
+                  <span className="fc-sug-title">{task.content}</span>
+                  <span className="fc-sug-project">{projectsById[task.project_id]?.name ?? ''}</span>
+                </span>
+                <span className={`fc-sug-hint${hint.tone ? ` fc-sug-hint-${hint.tone}` : ''}`}>{hint.text}</span>
+              </li>
+            )
+          })}
+          {matches.length === 0 && <li className="fc-sug-empty">No tasks match.</li>}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -250,17 +594,69 @@ export default function ForecastView({
   openInDesktopApp,
   completingIds,
   onComplete,
+  tasks,
+  projectsById,
+  sectionsById,
+  selectedTaskId,
+  onSelectTask,
 }) {
-  const [expanded, setExpanded] = useState(() => new Set())
+  const selectedTask = selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null
+  const result = useMemo(() => (selectedTask ? lookupTask(selectedTask, forecast) : null), [selectedTask, forecast])
+  const hits = useMemo(() => hitDays(result), [result])
+
+  // Arriving with a task already picked (its When? button) opens its days.
+  const [expanded, setExpanded] = useState(() => new Set(hits.keys()))
   const [collapsed, setCollapsed] = useState(loadCollapsed)
-  const isOpen = (id) => !collapsed.has(id)
-  const toggleSection = (id) =>
+  // While a task is searched for: weeks opened or closed by hand (else the
+  // weeks it's planned in are open), and task rows opened or closed by hand
+  // (else its own rows are open, the rest closed).
+  const [weekOverride, setWeekOverride] = useState({})
+  const [rowOverride, setRowOverride] = useState({})
+  const hitWeekIds = useMemo(() => {
+    const ids = new Set()
+    for (const key of hits.keys()) {
+      const d = keyToDate(key)
+      ids.add(`week:${dayKey(addDays(d, -((d.getDay() + 6) % 7)))}`)
+    }
+    return ids
+  }, [hits])
+
+  // A newly picked task opens every day it's planned on (and only those).
+  const lastSelected = useRef(selectedTaskId)
+  useEffect(() => {
+    if (lastSelected.current === selectedTaskId) return
+    lastSelected.current = selectedTaskId
+    setWeekOverride({})
+    setRowOverride({})
+    setExpanded(new Set(hits.keys()))
+  }, [selectedTaskId, hits])
+  // The task was completed or deleted: drop the search.
+  useEffect(() => {
+    if (selectedTaskId && tasks.length && !selectedTask) onSelectTask(null)
+  }, [selectedTaskId, selectedTask, tasks.length, onSelectTask])
+
+  const isOpen = (id) => {
+    if (id in weekOverride) return weekOverride[id]
+    return !collapsed.has(id) || hitWeekIds.has(id)
+  }
+  const toggleSection = (id) => {
+    if (hitWeekIds.has(id) || id in weekOverride) {
+      setWeekOverride((prev) => ({ ...prev, [id]: !isOpen(id) }))
+      return
+    }
     setCollapsed((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
+  }
+  const rowKey = (key, item) => `${key}|${item.id}`
+  const isRowOpen = (key, item) => {
+    const k = rowKey(key, item)
+    return k in rowOverride ? rowOverride[k] : item.task.id === selectedTaskId
+  }
+  const onToggleRow = (key, item) => setRowOverride((prev) => ({ ...prev, [rowKey(key, item)]: !isRowOpen(key, item) }))
   const toggle = (key) =>
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -269,7 +665,7 @@ export default function ForecastView({
       return next
     })
 
-  const { days, totals, crunches, startBy, notes, todayKey } = forecast
+  const { days, totals, crunches, notes, todayKey } = forecast
   const showBuffer = settings.bufferPercent > 0
   // Non-work days with nothing on them would just be noise.
   const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
@@ -294,6 +690,27 @@ export default function ForecastView({
 
   return (
     <div className={`forecast${showBuffer ? ' has-buffer' : ''}`}>
+      <ForecastSearch
+        tasks={tasks}
+        projectsById={projectsById}
+        forecast={forecast}
+        selectedTask={selectedTask}
+        onSelect={onSelectTask}
+      />
+      {selectedTask && result && (
+        <SearchResult
+          task={selectedTask}
+          result={result}
+          forecast={forecast}
+          settings={settings}
+          projectsById={projectsById}
+          sectionsById={sectionsById}
+          todayKey={todayKey}
+          openInDesktopApp={openInDesktopApp}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+
       <CalendarStatus calendarState={calendarState} settings={settings} onOpenSettings={onOpenSettings} />
 
       <div className="fc-summary">
@@ -329,7 +746,7 @@ export default function ForecastView({
         {totals.overdueHours > 0.01 && <> · includes {formatHours(totals.overdueHours)} overdue, placed first</>}
       </p>
 
-      {crunches.length > 0 && (
+      {!selectedTask && crunches.length > 0 && (
         <section className="fc-card fc-card-alert">
           <SectionToggle
             title="Crunches"
@@ -372,60 +789,13 @@ export default function ForecastView({
         </section>
       )}
 
-      {startBy.length > 0 && (
-        <section className="fc-card">
-          <SectionToggle
-            title="Start by"
-            count={startBy.length}
-            expanded={isOpen('startBy')}
-            onToggle={() => toggleSection('startBy')}
-          />
-          {isOpen('startBy') && (
-            <>
-              <p className="fc-card-hint">
-                The last day each bigger task can start and still be done on time, given everything else due around it.
-              </p>
-              <ul className="fc-list">
-                {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
-                  <li
-                    key={item.id}
-                    className={[
-                      'fc-startby',
-                      cantFit || latestStart <= 0 ? 'fc-urgent' : '',
-                      completingIds.has(item.task.id) ? 'is-completing' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
-                    <span>
-                      <strong>
-                        {cantFit
-                          ? `${formatHours(shortHours)} short`
-                          : latestStart <= 0
-                            ? 'Today'
-                            : dayLabel(idxKey(latestStart), todayKey)}
-                      </strong>{' '}
-                      <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
-                      <span className="fc-muted">
-                        {formatHours(item.taskHours)} · due {dueLabel(item, todayKey)}
-                        {item.held && ' · on hold'}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
       {weeks.map((week) => {
         const sum = (key) => week.days.reduce((s, d) => s + d[key], 0)
         const id = weekId(week)
         const open = isOpen(id)
         const red = week.days.filter((d) => d.status === 'red').length
         const yellow = week.days.filter((d) => d.status === 'yellow').length
+        const weekHits = week.days.filter((d) => hits.has(d.key)).length
         return (
           <section key={week.monday} className={`fc-week${open ? '' : ' is-collapsed'}`}>
             <div className="fc-week-head fc-grid">
@@ -440,6 +810,11 @@ export default function ForecastView({
                   {open ? '▾' : '▸'}
                 </span>
                 Week of {SHORT_DATE.format(new Date(week.monday))}
+                {weekHits > 0 && (
+                  <span className="fc-week-hits">
+                    {weekHits} {weekHits === 1 ? 'day' : 'days'}
+                  </span>
+                )}
                 {!open && (red > 0 || yellow > 0) && (
                   <span className="fc-week-flags">
                     {red > 0 && <span className="fc-flag fc-flag-red">{red} red</span>}
@@ -479,6 +854,9 @@ export default function ForecastView({
                     showBuffer={showBuffer}
                     completingIds={completingIds}
                     onComplete={onComplete}
+                    hitHours={hits.get(day.key) ?? 0}
+                    dimmed={hits.size > 0 && !hits.has(day.key)}
+                    rowProps={{ isRowOpen, onToggleRow, selectedTaskId }}
                   />
                 ))}
               </ul>
