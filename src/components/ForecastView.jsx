@@ -7,7 +7,7 @@ import CompleteCheckbox from './CompleteCheckbox'
 import PriorityDot from './PriorityDot'
 import SectionToggle from './SectionToggle'
 
-// Which Forecast sections are collapsed (Crunches, Start by, and weeks as
+// Which Forecast sections are collapsed (Crunches, and weeks as
 // "week:YYYY-MM-DD" of their Monday). Everything starts open; remembered in
 // this browser like the Tasks view's sections.
 const COLLAPSED_KEY = 'topdoist:forecastCollapsed'
@@ -665,7 +665,7 @@ export default function ForecastView({
       return next
     })
 
-  const { days, totals, crunches, startBy, notes, todayKey } = forecast
+  const { days, totals, crunches, notes, todayKey } = forecast
   const showBuffer = settings.bufferPercent > 0
   // Non-work days with nothing on them would just be noise.
   const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
@@ -780,54 +780,6 @@ export default function ForecastView({
                         .map((it) => `${it.task.content} (${formatHours(it.taskHours)})`)
                         .join(' · ')}
                       {c.items.length > 4 && ` · +${c.items.length - 4} more`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
-      {!selectedTask && startBy.length > 0 && (
-        <section className="fc-card">
-          <SectionToggle
-            title="Start by"
-            count={startBy.length}
-            expanded={isOpen('startBy')}
-            onToggle={() => toggleSection('startBy')}
-          />
-          {isOpen('startBy') && (
-            <>
-              <p className="fc-card-hint">
-                The last day each bigger task can start and still be done on time, given everything else due around it.
-              </p>
-              <ul className="fc-list">
-                {startBy.map(({ item, latestStart, cantFit, shortHours }) => (
-                  <li
-                    key={item.id}
-                    className={[
-                      'fc-startby',
-                      cantFit || latestStart <= 0 ? 'fc-urgent' : '',
-                      completingIds.has(item.task.id) ? 'is-completing' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
-                    <span>
-                      <strong>
-                        {cantFit
-                          ? `${formatHours(shortHours)} short`
-                          : latestStart <= 0
-                            ? 'Today'
-                            : dayLabel(idxKey(latestStart), todayKey)}
-                      </strong>{' '}
-                      <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} />{' '}
-                      <span className="fc-muted">
-                        {formatHours(item.taskHours)} · due {dueLabel(item, todayKey)}
-                        {item.held && ' · on hold'}
-                      </span>
                     </span>
                   </li>
                 ))}

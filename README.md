@@ -548,8 +548,8 @@ wherever any task has room to move).
   task on different days. The day is a suggestion either way — nothing is
   written to Todoist.
 
-Crunches and Start by are worked out from hours and due dates, not from
-where leveling put each task, so the minimum block barely touches them.
+Crunches are worked out from hours and due dates, not from where
+leveling put each task, so the minimum block barely touches them.
 
 #### Buffer for unplanned work
 
@@ -557,7 +557,7 @@ The **buffer** (Forecast settings → Tasks, default 0%) keeps room for work
 that isn't on the list yet: at 25%, every 2h of planned tasks takes another
 30 min of that day's task time. It's a property of the day, not of any task,
 so it's shown on its own everywhere and tasks always show their own length.
-It does count toward free time, the day colors, Crunches and Start by, and
+It does count toward free time, the day colors and Crunches, and
 planning leaves room for it on each day. (It replaces the older *estimate
 factor*; a saved factor of 1.25 becomes a 25% buffer.)
 
@@ -599,12 +599,8 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   that can't fit its own window (usually a mid-day due time). No amount of
   shuffling fixes these, so they're listed with how many hours short they
   are and the biggest tasks involved.
-- **Start by**: for tasks of at least 2 hours (adjustable), the last day
-  each can start and still be done on time, from an as-late-as-possible
-  schedule (latest deadlines first, filled backward) that accounts for
-  everything else due around it.
 
-Crunches, Start by and each week are collapsible, like the Tasks view's
+Crunches and each week are collapsible, like the Tasks view's
 sections (everything starts open; remembered in this browser). A
 collapsed week keeps its totals in view, plus a count
 of red and yellow days.
@@ -635,7 +631,7 @@ occurrences that were moved or cancelled.
 The gear opens Forecast settings while the Forecast is showing: calendar
 address and your email, task-time keyword, work hours per weekday, the
 minimum usable gap, reserved time, default duration, buffer,
-minimum time block, "start by" threshold, whether on-hold tasks count (and for how many work
+minimum time block, whether on-hold tasks count (and for how many work
 days), how many weeks to look ahead (default 4), the
 yellow/red free-time thresholds, and which projects count. Lead-time labels, hold
 labels and the shared-project rule are shared with the Tasks view.

@@ -307,15 +307,6 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
               ? `Tasks aren't split into pieces shorter than this, so any task under ${formatMinutes(2 * settings.minBlockMinutes)} stays on one day. Shorter tasks still count at their own length.`
               : 'Off: tasks are spread as evenly as possible, however small the pieces.'}
           </span>
-          <NumberField
-            label="Show “start by” for tasks of at least"
-            value={settings.startByMinHours}
-            min={0}
-            max={100}
-            step={0.5}
-            suffix="h"
-            onCommit={(startByMinHours) => set({ startByMinHours })}
-          />
           <label className="checkbox-option">
             <input type="checkbox" checked={settings.includeHeld} onChange={(e) => set({ includeHeld: e.target.checked })} />
             Count on-hold tasks

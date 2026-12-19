@@ -1180,10 +1180,6 @@ select {
   margin-top: 0.1rem;
 }
 
-.fc-urgent strong {
-  color: var(--fc-red);
-}
-
 .fc-week {
   margin-bottom: 1rem;
 }
@@ -1596,21 +1592,8 @@ select {
   flex-shrink: 0;
 }
 
-.fc-alloc.is-completing,
-.fc-startby.is-completing {
+.fc-alloc.is-completing {
   opacity: 0.55;
-}
-
-.fc-startby {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-.fc-startby .complete-checkbox,
-.fc-startby .fc-check-spacer {
-  align-self: flex-start;
-  margin-top: 0.1rem;
 }
 
 .fc-alloc-buffer {

@@ -109,11 +109,6 @@ test('the buffer still counts against free time, colors and crunches', () => {
   assert.equal(Math.round(crunches[0].short * 60), 30)
 })
 
-test('"Start by" goes by a task\'s own length', () => {
-  const sizes = (settings) => forecast([task('a', 100, '2026-12-18'), task('b', 120, '2026-12-18')], { settings }).startBy
-  assert.deepEqual(sizes({ bufferPercent: 25 }).map((s) => [s.item.task.id, s.item.taskHours]), [['b', 2]])
-})
-
 test('changing the buffer keeps tasks on the days they were shown on', () => {
   const shown = { minBlock: 20, tasks: { 'a@2026-12-18': [['2026-12-16', 0.5]] } }
   const result = forecast([task('a', 30, '2026-12-18')], { previousPlan: shown, settings: { bufferPercent: 50 } })

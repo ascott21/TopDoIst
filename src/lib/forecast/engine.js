@@ -32,9 +32,6 @@
 // 6. Crunches — date ranges where the work that must start *and* finish
 //    inside the range exceeds the capacity in it. No plan can fix those;
 //    they're reported with how many hours short they are.
-// 7. Start by — an "as late as possible" schedule (latest deadlines first,
-//    filling backward) gives each big task the last day it can start and
-//    still finish on time given everything else.
 
 import { dueInstant } from '../dueDate.js'
 import { leadInfo } from '../leadTime.js'
@@ -578,9 +575,6 @@ export function buildForecast({
     bufferHours: c.demand - c.demand / withBuffer,
   }))
 
-  // Start by: as-late-as-possible schedule against what's left after overdue work.
-  const startBy = latestStarts(flex, caps, asapLoads, settings.startByMinHours, horizonDays)
-
   // Each item's sessions — the days it's planned on, in order, across
   // everything computed (past the horizon too), so a day's list can say
   // "part 2 of 3" and the search can say when a task is planned.
@@ -638,7 +632,6 @@ export function buildForecast({
     days,
     items,
     crunches,
-    startBy,
     notes,
     plan,
     totals: {
@@ -712,42 +705,4 @@ function findCrunches(items, asapLoads, caps, horizonDays, computeDays) {
     while (c.end > c.start && idle(c.end)) c.end--
   }
   return chosen.sort((x, y) => x.start - y.start)
-}
-
-// Latest day each big task can start and still finish by its due date,
-// given everything else also finishing on time (an as-late-as-possible
-// schedule: latest deadlines first, each filled backward from its due date,
-// blockers before the tasks they block).
-function latestStarts(items, caps, asapLoads, minHours, horizonDays) {
-  const remaining = caps.map((c, d) => Math.max(0, c - asapLoads[d]))
-  const done = new Set()
-  const pending = new Set(items)
-  const result = new Map()
-  while (pending.size) {
-    let pick = null
-    for (const it of pending) {
-      if (it.succs.some((s) => !done.has(s))) continue
-      if (!pick || it.ld > pick.ld || (it.ld === pick.ld && it.es > pick.es)) pick = it
-    }
-    if (!pick) pick = pending.values().next().value
-    pending.delete(pick)
-    done.add(pick)
-    const end = Math.min(pick.ld, ...pick.succs.map((s) => result.get(s)?.latestStart ?? pick.ld))
-    let need = pick.hours
-    let latestStart = end
-    for (let d = end; d >= pick.es && need > EPS; d--) {
-      const h = Math.min(remaining[d], need, pick.dayBounds.get(d) ?? Infinity)
-      if (h > EPS) {
-        remaining[d] -= h
-        need -= h
-        latestStart = d
-      }
-    }
-    result.set(pick, { latestStart: need > EPS ? pick.es : latestStart, cantFit: need > EPS, shortHours: need })
-  }
-  return items
-    .filter((it) => it.taskHours >= minHours - EPS)
-    .map((it) => ({ item: it, ...result.get(it) }))
-    .filter((r) => r.latestStart < horizonDays)
-    .sort((a, b) => a.latestStart - b.latestStart || a.item.ld - b.item.ld)
 }

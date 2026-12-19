@@ -54,8 +54,6 @@ export const DEFAULT_FORECAST_SETTINGS = {
   // second (0 = overbooked).
   yellowFreeHours: 2,
   redFreeHours: 0,
-  // Tasks at least this long get a "start by" date.
-  startByMinHours: 2,
   // Count on-hold tasks (hold labels, e.g. "waiting")? When on, each is
   // assumed to free up for its last `heldWorkDays` work days before it's due.
   includeHeld: false,
@@ -113,7 +111,6 @@ export function normalizeForecastSettings(raw) {
     minBlockMinutes: clampNumber(raw.minBlockMinutes, 0, 240, d.minBlockMinutes),
     yellowFreeHours,
     redFreeHours: Math.min(yellowFreeHours, clampNumber(raw.redFreeHours, -24, 24, d.redFreeHours)),
-    startByMinHours: clampNumber(raw.startByMinHours, 0, 100, d.startByMinHours),
     includeHeld: typeof raw.includeHeld === 'boolean' ? raw.includeHeld : d.includeHeld,
     heldWorkDays: Math.round(clampNumber(raw.heldWorkDays, 1, 30, d.heldWorkDays)),
   }
