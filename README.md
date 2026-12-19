@@ -577,7 +577,21 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   (both adjustable). Week headers show the same totals. Click a day
   to see which tasks are claiming its time and which events count (ignored
   events are struck through with the reason). Today's list drops each event
-  once it's over.
+  once it's over. A day's tasks show just their names; tap the space to the
+  right of a name (or its arrow) for the details: due date, total time
+  ("30m total (default)" when it's using the default duration) and a small
+  bar for a task split over several days — one segment per session, as wide
+  as its share of the hours, this session dark, earlier ones light and later
+  ones outlined — with "part 2 of 3 · next Thu, Dec 24" or "final block".
+- **Search** ("When will I work on…?"): find any task by its title or
+  project. A card shows the task with its project, duration and due date,
+  and a list of its sessions; every day it's planned on opens, with its
+  rows highlighted and its share of each bar outlined, and the other days
+  fade. Tasks the forecast doesn't have say why (no due date, on hold, not
+  in its projects, counted through subtasks). On the Tasks view, the small
+  calendar icon after a task's duration opens the Forecast with that task
+  searched for; hovering it says when it was planned the last time the
+  Forecast was open.
 - **Crunches**: date ranges where the work that has to start *and* finish
   inside the range is more than the task time in it — or a single task
   that can't fit its own window (usually a mid-day due time). No amount of

@@ -204,7 +204,8 @@ export function buildForecast({
   const minBlock = (settings.minBlockMinutes / 60) * withBuffer
   const idxOf = (key) => daysBetween(today, key)
 
-  const notes = { undated: [], held: [], heldCounted: 0, unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0 }
+  // viaSubtasks: parents whose own estimate is all covered by their subtasks.
+  const notes = { undated: [], held: [], heldCounted: 0, unexpanded: [], defaultCount: 0, clipped: 0, outOfScopeBlockers: 0, viaSubtasks: [] }
 
   const inScope = tasks.filter(
     (t) =>
@@ -248,7 +249,10 @@ export function buildForecast({
       minutes = own === null ? 0 : Math.max(0, own - childSum)
       usedDefault = false
     }
-    if (!(minutes > 0)) continue
+    if (!(minutes > 0)) {
+      if (children?.length) notes.viaSubtasks.push(task)
+      continue
+    }
     prepared.push({ task, hours: (minutes * withBuffer) / 60, usedDefault, held })
   }
 
@@ -577,12 +581,22 @@ export function buildForecast({
   // Start by: as-late-as-possible schedule against what's left after overdue work.
   const startBy = latestStarts(flex, caps, asapLoads, settings.startByMinHours, horizonDays)
 
+  // Each item's sessions — the days it's planned on, in order, across
+  // everything computed (past the horizon too), so a day's list can say
+  // "part 2 of 3" and the search can say when a task is planned.
+  for (const it of items) {
+    it.sessions = [...it.alloc]
+      .map(([d, h]) => ({ day: d, key: dayKey(addDays(today, d)), hours: h / withBuffer }))
+      .filter((x) => x.hours > 0.004)
+      .sort((a, b) => a.day - b.day)
+  }
+
   // Per-day report for the horizon.
   const days = capacityDays.slice(0, horizonDays).map((cd, d) => {
     const allocations = []
     for (const it of items) {
       const h = it.alloc.get(d)
-      if (h > 0.004) allocations.push({ item: it, hours: h / withBuffer })
+      if (h > 0.004) allocations.push({ item: it, hours: h / withBuffer, session: it.sessions.findIndex((x) => x.day === d) })
     }
     allocations.sort((a, b) => Number(b.item.isAsap) - Number(a.item.isAsap) || b.hours - a.hours)
     const taskHours = loads[d] / withBuffer
@@ -637,6 +651,10 @@ export function buildForecast({
       yellowDays: days.filter((d) => d.status === 'yellow').length,
       overdueHours: asapItems.reduce((s, it) => s + (it.rolledOver ? 0 : it.taskHours), 0),
     },
+    // Which tasks the forecast looks at (its projects, after the assignment
+    // filter), for explaining why a task isn't in it.
+    scopeTaskIds: new Set(inScope.map((t) => t.id)),
+    projectIds,
     todayKey: dayKey(today),
     horizonEndKey: dayKey(addDays(today, horizonDays - 1)),
     computeEndKey,
