@@ -1056,7 +1056,7 @@ select {
 .fc-status {
   font-size: 0.8rem;
   color: var(--text-muted);
-  margin-bottom: 0.75rem;
+  margin: 0 0 1rem;
 }
 
 .fc-banner {

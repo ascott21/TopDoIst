@@ -867,10 +867,14 @@ export default function ForecastView({
 
       <Legend showBuffer={showBuffer} />
       <Notes notes={notes} settings={settings} />
+      <CalendarFooter calendarState={calendarState} settings={settings} />
     </div>
   )
 }
 
+// Problems with the calendar show at the top, where they're seen first;
+// when it's fine, which calendar and when it was fetched sit in the footer
+// (CalendarFooter).
 function CalendarStatus({ calendarState, settings, onOpenSettings }) {
   if (!settings.icalUrl) {
     return (
@@ -895,6 +899,11 @@ function CalendarStatus({ calendarState, settings, onOpenSettings }) {
   if (!calendarState.calendar) {
     return <div className="fc-banner">Loading calendar…</div>
   }
+  return null
+}
+
+function CalendarFooter({ calendarState, settings }) {
+  if (!settings.icalUrl || calendarState.error || !calendarState.calendar) return null
   return (
     <div className="fc-status">
       Calendar{calendarState.calendar.name ? `: ${calendarState.calendar.name}` : ''} · updated{' '}
