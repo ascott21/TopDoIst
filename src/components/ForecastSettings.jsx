@@ -9,6 +9,11 @@ const COLLAPSED_KEY = 'topdoist:forecastSettingsCollapsed'
 // Monday first, the way a work week reads.
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
+const BALANCE_OPTIONS = [
+  { value: 'percent', label: '% of each day' },
+  { value: 'free', label: 'Most free time' },
+]
+
 function loadCollapsed() {
   try {
     const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY))
@@ -306,6 +311,26 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
             {settings.minBlockMinutes > 0
               ? `Tasks aren't split into pieces shorter than this, so any task under ${formatMinutes(2 * settings.minBlockMinutes)} stays on one day. Shorter tasks still count at their own length.`
               : 'Off: tasks are spread as evenly as possible, however small the pieces.'}
+          </span>
+          <span className="fc-field">
+            <span>Balance days by</span>
+          </span>
+          {BALANCE_OPTIONS.map((opt) => (
+            <label key={opt.value} className="radio-option">
+              <input
+                type="radio"
+                name="forecast-balance-by"
+                value={opt.value}
+                checked={settings.balanceBy === opt.value}
+                onChange={() => set({ balanceBy: opt.value })}
+              />
+              {opt.label}
+            </label>
+          ))}
+          <span className="weight-hint">
+            {settings.balanceBy === 'free'
+              ? 'Each task goes to the day with the most free time left, so days end up with about the same free time. Meeting-heavy days take little; open days take more.'
+              : "Each task goes to the day that's least full for its size, so every day ends up about equally full. A meeting-heavy day still takes its share."}
           </span>
           <label className="checkbox-option">
             <input type="checkbox" checked={settings.includeHeld} onChange={(e) => set({ includeHeld: e.target.checked })} />

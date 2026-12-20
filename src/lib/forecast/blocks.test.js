@@ -208,6 +208,7 @@ test('a damaged saved plan is ignored', () => {
   assert.equal(normalizePlan('x'), null)
   assert.deepEqual(normalizePlan({ minBlock: 20, tasks: { a: [['2026-12-16', 0.5]], b: 'x', c: [['soon', 1]] } }), {
     minBlock: 20,
+    balanceBy: 'percent',
     tasks: { a: [['2026-12-16', 0.5]] },
   })
 })
@@ -305,4 +306,94 @@ test('a task blocked by one moved from today waits for it', () => {
   const result = forecast(tasks, { now: at(14, 18) })
   assert.deepEqual(daysOf(result, 'blocker'), { '2026-12-15': 480 })
   assert.ok(Object.keys(daysOf(result, 'next')).every((d) => d >= '2026-12-15'))
+})
+
+// ---- Balance by: % of each day vs. most free time ---------------------------
+
+// The case that prompted the setting: Monday is the bigger day (7.7h of
+// task time, 2.3h booked), Tuesday the smaller one (6.3h, 1.42h booked).
+// Tuesday is less full as a share of its day; Monday has more free time.
+test('balance by %: the less full day wins, even with less free time', () => {
+  const caps = [7.7, 6.3]
+  const loads = [2.3, 1.42]
+  assert.deepEqual(placeBlocks([0, 1], caps, loads, 0.65, null, 0.43), [[1, 0.65]])
+  assert.deepEqual(placeBlocks([0, 1], caps, loads, 0.65, null, 0.43, 'percent'), [[1, 0.65]])
+})
+
+test('balance by free time: the day with the most free time wins', () => {
+  assert.deepEqual(placeBlocks([0, 1], [7.7, 6.3], [2.3, 1.42], 0.65, null, 0.43, 'free'), [[0, 0.65]])
+})
+
+test('balance by free time: within 15 minutes of free time, the earlier day wins', () => {
+  // Free: 4h on day 0, 4h10m on day 1.
+  const caps = [6, 6]
+  assert.deepEqual(placeBlocks([0, 1], caps, [2, 2 - 10 / 60], 0.5, null, 0.33, 'free'), [[0, 0.5]])
+  // 20 minutes more free time is enough to move it.
+  assert.deepEqual(placeBlocks([0, 1], caps, [2, 2 - 20 / 60], 0.5, null, 0.33, 'free'), [[1, 0.5]])
+})
+
+test('balance by free time: a task stays put unless another day has clearly more free time', () => {
+  const caps = [6, 6]
+  // 20 more minutes free on day 1: not enough to move a task that was shown on day 0…
+  assert.equal(worthMoving([[0, 0.5]], [[1, 0.5]], caps, [2, 2 - 20 / 60], true, 'free'), false)
+  // …but 40 minutes is, and without stickiness any real gain moves it.
+  assert.equal(worthMoving([[0, 0.5]], [[1, 0.5]], caps, [2, 2 - 40 / 60], true, 'free'), true)
+  assert.equal(worthMoving([[0, 0.5]], [[1, 0.5]], caps, [2, 2 - 20 / 60], false, 'free'), true)
+})
+
+test('balance by free time: an open day takes the work a packed day would share by %', () => {
+  // Monday has a 5-hour meeting (3h15m of task time left); Tuesday is open
+  // (8h15m). Four 1-hour tasks due Tuesday.
+  const tasks = ['a', 'b', 'c', 'd'].map((id) => task(id, 60, '2026-12-15'))
+  const events = [event(14, 9, 14)]
+  const byPercent = forecast(tasks, { events })
+  const byFree = forecast(tasks, { events, settings: { balanceBy: 'free' } })
+  assert.ok(byPercent.days[0].taskHours > 0.5) // Monday still gets its share
+  assert.equal(byFree.days[0].taskHours, 0) // all four fit on Tuesday with more free time left
+  assert.equal(byFree.days[1].taskHours, 4)
+  // Free time ends up closer together, so Monday isn't the yellow one.
+  const gap = (r) => Math.abs(r.days[0].freeHours - r.days[1].freeHours)
+  assert.ok(gap(byFree) < gap(byPercent))
+  assert.equal(byPercent.days[0].status, 'yellow')
+  assert.equal(byFree.days[0].status, 'ok')
+})
+
+test('balance by free time with no minimum block: free time is leveled like liquid', () => {
+  // 6h due Wednesday; Monday has 2h of meetings, Tuesday and Wednesday none.
+  const tasks = [task('big', 360, '2026-12-16')]
+  const events = [event(14, 9, 11)]
+  const { days } = forecast(tasks, { events, settings: { balanceBy: 'free', minBlockMinutes: 0 } })
+  const [mon, tue, wed] = days.slice(0, 3)
+  assert.ok(Math.abs(mon.freeHours - tue.freeHours) < 0.01)
+  assert.ok(Math.abs(tue.freeHours - wed.freeHours) < 0.01)
+  assert.ok(Math.abs(mon.taskHours + tue.taskHours + wed.taskHours - 6) < 1e-6)
+  assert.ok(mon.taskHours < tue.taskHours)
+})
+
+test('balance by free time with no minimum block respects a partial due day', () => {
+  // Due Tuesday at 10:30: only the start of Tuesday is usable before it.
+  const tasks = [task('t', 240, '2026-12-15T10:30:00')]
+  const { days, items } = forecast(tasks, { settings: { balanceBy: 'free', minBlockMinutes: 0 } })
+  const tuesdayRoom = items[0].dayBounds.get(1)
+  assert.ok(tuesdayRoom < 2)
+  assert.ok(days[1].taskHours <= tuesdayRoom + 1e-6)
+  assert.ok(Math.abs(days[0].taskHours + days[1].taskHours - 4) < 1e-6)
+})
+
+test('switching the balance starts the plan over instead of keeping the last one', () => {
+  // Shown on Monday under % balance; Tuesday has more free time.
+  const tasks = [task('a', 30, '2026-12-15')]
+  const events = [event(14, 9, 12)]
+  const shown = { minBlock: 20, tasks: { 'a@2026-12-15': [['2026-12-14', 0.5]] } }
+  assert.deepEqual(daysOf(forecast(tasks, { events, previousPlan: shown }), 'a'), { '2026-12-14': 30 })
+  const result = forecast(tasks, { events, previousPlan: shown, settings: { balanceBy: 'free' } })
+  assert.deepEqual(daysOf(result, 'a'), { '2026-12-15': 30 })
+  assert.equal(result.plan.balanceBy, 'free')
+})
+
+test('balance setting: defaults to % and keeps only known values', () => {
+  assert.equal(normalizeForecastSettings({ horizonWeeks: 6 }).balanceBy, 'percent')
+  assert.equal(normalizeForecastSettings({ balanceBy: 'free' }).balanceBy, 'free')
+  assert.equal(normalizeForecastSettings({ balanceBy: 'hours' }).balanceBy, 'percent')
+  assert.equal(normalizePlan({ minBlock: 20, balanceBy: 'free', tasks: {} }).balanceBy, 'free')
 })

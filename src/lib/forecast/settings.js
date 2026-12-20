@@ -50,6 +50,10 @@ export const DEFAULT_FORECAST_SETTINGS = {
   // The smallest piece a task may be split into across days. Shorter tasks
   // keep their own length; they just aren't split. 0 = split freely.
   minBlockMinutes: 20,
+  // How tasks are spread across days: 'percent' keeps every day about
+  // equally full as a share of its own task time; 'free' sends work to the
+  // days with the most free hours, so days end up about equally free.
+  balanceBy: 'percent',
   // Day colors: yellow when free time drops below the first, red below the
   // second (0 = overbooked).
   yellowFreeHours: 2,
@@ -109,6 +113,7 @@ export function normalizeForecastSettings(raw) {
     // `estimateFactor` is the older format: a multiplier (1.25 = 25%).
     bufferPercent: clampNumber(raw.bufferPercent ?? bufferFromFactor(raw.estimateFactor), 0, 400, d.bufferPercent),
     minBlockMinutes: clampNumber(raw.minBlockMinutes, 0, 240, d.minBlockMinutes),
+    balanceBy: raw.balanceBy === 'free' || raw.balanceBy === 'percent' ? raw.balanceBy : d.balanceBy,
     yellowFreeHours,
     redFreeHours: Math.min(yellowFreeHours, clampNumber(raw.redFreeHours, -24, 24, d.redFreeHours)),
     includeHeld: typeof raw.includeHeld === 'boolean' ? raw.includeHeld : d.includeHeld,

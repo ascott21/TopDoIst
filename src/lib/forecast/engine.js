@@ -23,14 +23,18 @@
 //    chain's combined window is split between its tasks in proportion to
 //    their hours, so earlier links aren't squeezed against later ones.
 // 5. Everything else is leveled: each item goes on the least booked days of
-//    its window (as a % of capacity), in blocks of at least the minimum
-//    block setting (blocks.js), the earliest day winning when several are
-//    about even. Then one item at a time is re-placed against everyone
-//    else's load until nothing improves. Every move lowers Σ load²/capacity,
-//    so peaks are pushed down wherever a task has room to move. Items stay
-//    on the days they were last shown on (`previousPlan`) unless moving
-//    clearly helps. With the minimum at 0, hours are spread like liquid
-//    instead ("water-filling"): perfectly even, but in slivers.
+//    its window, in blocks of at least the minimum block setting
+//    (blocks.js), the earliest day winning when several are about even.
+//    "Least booked" follows the Balance by setting: as a % of the day's
+//    task time ('percent', every day about equally full), or by the most
+//    free hours left ('free', every day about equally free). Then one item
+//    at a time is re-placed against everyone else's load until nothing
+//    improves. Every move lowers Σ load²/capacity ('percent') or
+//    Σ (capacity − load)² ('free'), so peaks are pushed down wherever a task
+//    has room to move. Items stay on the days they were last shown on
+//    (`previousPlan`) unless moving clearly helps. With the minimum at 0,
+//    hours are spread like liquid instead ("water-filling"): perfectly
+//    even, but in slivers.
 // 6. Crunches — date ranges where the work that must start *and* finish
 //    inside the range exceeds the capacity in it. No plan can fix those;
 //    they're reported with how many hours short they are.
@@ -68,17 +72,22 @@ export function blockerIdsFromDescription(description) {
 // ---- Leveling helpers ------------------------------------------------------
 
 // Pours `hours` into `days` so that (load + new) / capacity is as level as
-// possible (days with no capacity are skipped). `bounds` (dayIdx -> max
+// possible ('percent'), or capacity − (load + new), the free time left
+// ('free'). Days with no capacity are skipped. `bounds` (dayIdx -> max
 // hours) limits what this task may take on a partial day — its due day
 // when it's due mid-day, say. Returns [[dayIdx, hours]].
-function waterFill(dayIdxs, caps, loads, hours, bounds) {
+function waterFill(dayIdxs, caps, loads, hours, bounds, balanceBy = 'percent') {
   const ds = dayIdxs.filter((i) => caps[i] > EPS)
   if (!ds.length || hours <= EPS) return []
+  // The water level: a share of capacity ('percent'), or hours booked past
+  // capacity, i.e. minus the free time left ('free').
+  const free = balanceBy === 'free'
+  const fillTo = free ? (level, i) => level + caps[i] : (level, i) => level * caps[i]
   const bounded = bounds && ds.some((i) => bounds.has(i))
-  if (!bounded) return levelFill(ds, caps, loads, hours)
+  if (!bounded) return levelFill(ds, caps, loads, hours, balanceBy)
 
   const room = (i) => (bounds.has(i) ? bounds.get(i) : Infinity)
-  const take = (level, i) => Math.min(Math.max(0, level * caps[i] - loads[i]), room(i))
+  const take = (level, i) => Math.min(Math.max(0, fillTo(level, i) - loads[i]), room(i))
   const total = ds.reduce((s, i) => s + room(i), 0)
   if (total < hours - EPS) {
     // Doesn't fit within the partial days' limits: fill those, and level
@@ -87,13 +96,15 @@ function waterFill(dayIdxs, caps, loads, hours, bounds) {
     const out = ds.filter((i) => bounds.has(i) && room(i) > EPS).map((i) => [i, room(i)])
     const rest = hours - out.reduce((s, [, h]) => s + h, 0)
     const open = ds.filter((i) => !bounds.has(i))
-    if (open.length) return [...out, ...levelFill(open, caps, loads, rest)]
+    if (open.length) return [...out, ...levelFill(open, caps, loads, rest, balanceBy)]
     return [...out, [ds[ds.length - 1], rest]]
   }
   // Find the fill level by bisection (total taken rises with the level).
-  let lo = 0
-  let hi = 1
-  while (ds.reduce((s, i) => s + take(hi, i), 0) < hours && hi < 1e9) hi *= 2
+  // At `lo` nothing is taken yet: 0% full, or as little free time as the
+  // least free day has.
+  let lo = free ? Math.min(...ds.map((i) => loads[i] - caps[i])) : 0
+  let hi = lo + 1
+  while (ds.reduce((s, i) => s + take(hi, i), 0) < hours && hi - lo < 1e9) hi = lo + 2 * (hi - lo)
   for (let n = 0; n < 60; n++) {
     const mid = (lo + hi) / 2
     if (ds.reduce((s, i) => s + take(mid, i), 0) < hours) lo = mid
@@ -104,21 +115,27 @@ function waterFill(dayIdxs, caps, loads, hours, bounds) {
   return sum > EPS ? out.map(([i, h]) => [i, (h * hours) / sum]) : out
 }
 
-function levelFill(ds, caps, loads, hours) {
-  const sorted = ds.map((i) => ({ i, r: loads[i] / caps[i], c: caps[i] })).sort((a, b) => a.r - b.r)
+function levelFill(ds, caps, loads, hours, balanceBy = 'percent') {
+  // Each day's current level and how much one unit of level holds there:
+  // load / capacity and capacity ('percent'), or load − capacity and 1 hour
+  // ('free').
+  const free = balanceBy === 'free'
+  const sorted = ds
+    .map((i) => (free ? { i, r: loads[i] - caps[i], c: 1 } : { i, r: loads[i] / caps[i], c: caps[i] }))
+    .sort((a, b) => a.r - b.r)
   let sumC = 0
-  let sumL = 0
+  let sumRC = 0
   let level = 0
   let k = 0
   for (; k < sorted.length; k++) {
     sumC += sorted[k].c
-    sumL += loads[sorted[k].i]
-    level = (hours + sumL) / sumC
+    sumRC += sorted[k].r * sorted[k].c
+    level = (hours + sumRC) / sumC
     if (k === sorted.length - 1 || level <= sorted[k + 1].r) break
   }
   const out = []
   for (let j = 0; j <= k; j++) {
-    const x = level * sorted[j].c - loads[sorted[j].i]
+    const x = (level - sorted[j].r) * sorted[j].c
     if (x > EPS) out.push([sorted[j].i, x])
   }
   return out
@@ -194,6 +211,7 @@ export function buildForecast({
 }) {
   const today = startOfDay(now)
   const horizonDays = settings.horizonWeeks * 7
+  const balanceBy = settings.balanceBy === 'free' ? 'free' : 'percent'
   const projectIds = resolveForecastProjectIds(settings, projects)
   const projectsById = Object.fromEntries(projects.map((p) => [p.id, p]))
   const tasksById = Object.fromEntries(tasks.map((t) => [t.id, t]))
@@ -542,7 +560,9 @@ export function buildForecast({
   }
   // The days an item was on when last shown, if it could still go there.
   const lastShown = (it) => {
+    // A different block size or balance makes for a different plan: start over.
     if (!previousPlan || previousPlan.minBlock !== settings.minBlockMinutes) return null
+    if ((previousPlan.balanceBy ?? 'percent') !== balanceBy) return null
     const entry = previousPlan.tasks[it.id]
     if (!entry) return null
     const total = entry.reduce((s, [, h]) => s + h, 0)
@@ -551,8 +571,8 @@ export function buildForecast({
   const stillFits = (placement, days, it) =>
     placement.every(([d, h]) => days.includes(d) && caps[d] > EPS && h <= (it.dayBounds.get(d) ?? Infinity) + EPS)
   const chooseBlocks = (it, days, current) => {
-    const best = placeBlocks(days, caps, loads, it.hours, it.dayBounds, minBlock)
-    if (current?.length && stillFits(current, days, it) && !worthMoving(current, best, caps, loads, it.sticky)) {
+    const best = placeBlocks(days, caps, loads, it.hours, it.dayBounds, minBlock, balanceBy)
+    if (current?.length && stillFits(current, days, it) && !worthMoving(current, best, caps, loads, it.sticky, balanceBy)) {
       return current
     }
     it.sticky = false
@@ -563,7 +583,7 @@ export function buildForecast({
     const fill =
       minBlock > 0
         ? chooseBlocks(it, days, current)
-        : waterFill(days, caps, loads, it.hours, it.dayBounds)
+        : waterFill(days, caps, loads, it.hours, it.dayBounds, balanceBy)
     if (fill.length) for (const [d, h] of fill) addAlloc(it, d, h)
     else addAlloc(it, days[days.length - 1], it.hours) // no work time at all in its window
     it.plannedFinish = Math.max(...it.alloc.keys())
@@ -661,7 +681,7 @@ export function buildForecast({
   })
 
   // What's shown now, for the next forecast to stay close to.
-  const plan = { minBlock: settings.minBlockMinutes, tasks: {} }
+  const plan = { minBlock: settings.minBlockMinutes, balanceBy, tasks: {} }
   if (minBlock > 0) {
     for (const it of flex) plan.tasks[it.id] = [...it.alloc].map(([d, h]) => [dayKey(addDays(today, d)), h / withBuffer])
   }
