@@ -499,6 +499,11 @@ its due date:
   likewise only gets the time *after* it opens on its first day. Reserved
   time (lunch) has no clock time, so it's taken proportionally out of each
   part of the day.
+- **No time at all** between its start and due (a `Lead3` task due first
+  thing Monday, with Friday a holiday): it starts early instead, on the last
+  work day before its start, marked with an amber **early** tag ("start
+  early · no work time Fri – Sun" in its details). Tasks waiting on a
+  blocker don't move earlier.
 - **Recurring tasks** are projected forward by reading their repeat pattern
   ("every other monday at 12pm", "every 2nd thursday", "every 25th", "every
   dec 31", …). Patterns that can't be read are listed at the bottom of the
@@ -578,8 +583,10 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   to see which tasks are claiming its time and which events count (ignored
   events are struck through with the reason). Today's list drops each event
   once it's over. A day's tasks show just their names, each marked when
-  that day is its due day (a ringed amber dot) or after it (a red "!" —
-  overdue, or rolled over from a day that's over). Tap the space to the
+  that day is its due day (a ringed amber dot), the last work day before
+  it's due when the due day itself has no time for it (a hollow amber ring
+  — due 8am Monday, planned Friday), or after it (a red "!" — overdue, or
+  rolled over from a day that's over). Tap the space to the
   right of a name (or its arrow) for the details: priority, due date, total time
   ("30m total (default)" when it's using the default duration) and a small
   bar for a task split over several days — one segment per session, as wide

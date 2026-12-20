@@ -7,7 +7,9 @@
 //    one per projected occurrence) with its own length (duration or the
 //    default) and a window: from its start (lead-time label, else today for
 //    one-off tasks, else the day after the previous occurrence) to its due
-//    date. All planning below uses `hours`, which is that length plus its
+//    date. A window with no task time at all (a holiday where the lead time
+//    opens) starts early instead, on the last work day before it
+//    (`startsEarly`). All planning below uses `hours`, which is that length plus its
 //    share of the buffer for unplanned work, so every day a task is planned
 //    on keeps room for the buffer too. What's reported splits the two:
 //    tasks at their own length (`taskHours`), buffer per day.
@@ -439,6 +441,43 @@ export function buildForecast({
       item.release = Math.min(item.deadline, Math.max(item.release, p.plannedFinish))
       item.preds = item.preds.filter((x) => x !== p)
       p.succs = p.succs.filter((x) => x !== item)
+      item.afterAsapBlocker = true
+    }
+  }
+
+  // Task time a single item could use on days a..b (its partial-day limits
+  // included).
+  const roomIn = (it, a, b) => {
+    let s = 0
+    for (let d = Math.max(0, a); d <= Math.min(b, lastIdx); d++) s += Math.min(caps[d], it.dayBounds.get(d) ?? Infinity)
+    return s
+  }
+  // No work time at all between when it opens and when it's due (a Lead3
+  // task due first thing Monday, with Friday a holiday): it has to start
+  // early, on the last work day before it opens. Not for tasks that wait on
+  // a blocker — those can't move earlier.
+  for (const it of items) {
+    if (it.isAsap || it.preds.length || it.externalBlockers.length || it.afterAsapBlocker) continue
+    if (it.release > lastIdx || roomIn(it, it.release, it.deadline) > EPS) continue
+    let d = it.release - 1
+    while (d >= 0 && caps[d] <= EPS) d--
+    if (d < 0) continue // nothing earlier either: it shows as a crunch
+    it.startsEarly = {
+      opensKey: dayKey(addDays(today, it.release)),
+      byKey: dayKey(addDays(today, Math.min(it.deadline, lastIdx))),
+    }
+    it.release = d
+  }
+  // The last day with any task time at or before it's due: the day it's
+  // effectively due when the due day itself has none (due Monday 8am → the
+  // Friday before).
+  for (const it of items) {
+    if (it.isAsap) continue
+    for (let d = Math.min(it.deadline, lastIdx); d >= 0; d--) {
+      if (roomIn(it, d, d) > EPS) {
+        it.lastWorkKey = dayKey(addDays(today, d))
+        break
+      }
     }
   }
 

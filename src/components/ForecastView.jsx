@@ -142,14 +142,31 @@ function SessionMarker({ item, session, label }) {
   )
 }
 
+// "start early · no work time Fri, Dec 25 – Sun, Dec 27"
+function startsEarlyWords(item) {
+  const { opensKey, byKey } = item.startsEarly
+  return `start early · no work time ${rangeLabel(opensKey, byKey)}`
+}
+
 // One task in a day's list: just its name until opened (the space right of
 // the title, a button at least 44px wide, toggles the details).
 // Before a task's name in a day's list: whether this is the day it's due
-// (a ringed dot) or a day after it was due (a red "!") — overdue work, or
-// work that had to roll over from a day that's already over. Otherwise an
-// empty slot, so names stay lined up.
+// (a ringed dot), the last work day before it's due when the due day has
+// no time for it (a hollow ring — due 8am Monday, so Friday), or a day after
+// it was due (a red "!") — overdue work, or work that had to roll over from
+// a day that's already over. Otherwise an empty slot, so names stay lined up.
 function DueMarker({ item, dayKeyOf, todayKey }) {
   const when = dueLabel(item, todayKey)
+  if (dayKeyOf !== item.dueKey && dayKeyOf === item.lastWorkKey) {
+    const text = `Last work day before it's due (${when})`
+    return (
+      <span className="fc-due-mark fc-due-today" role="img" aria-label={text} title={text}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        </svg>
+      </span>
+    )
+  }
   if (dayKeyOf === item.dueKey) {
     return (
       <span className="fc-due-mark fc-due-today" role="img" aria-label={`Due this day (${when})`} title={`Due this day — ${when}`}>
@@ -184,6 +201,11 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
         <ForecastCheck item={item} completingIds={completingIds} onComplete={onComplete} />
         <DueMarker item={item} dayKeyOf={dayKeyOf} todayKey={todayKey} />
         <TaskLink task={item.task} openInDesktopApp={openInDesktopApp} className="fc-alloc-link" />
+        {item.startsEarly && (
+          <span className="fc-early" title={startsEarlyWords(item)}>
+            early
+          </span>
+        )}
         <button
           type="button"
           className="fc-alloc-more"
@@ -217,6 +239,7 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
               after {item.preds.length === 1 ? item.preds[0].task.content : `${item.preds.length} blockers`}
             </span>
           )}
+          {item.startsEarly && <span className="fc-tag fc-tag-due">{startsEarlyWords(item)}</span>}
           {item.squeezed && <span className="fc-tag fc-tag-red">chain can't fit before due</span>}
         </div>
       )}
@@ -386,6 +409,7 @@ function SearchResult({ task, result, forecast, settings, projectsById, sections
   const tags = []
   if (task.due?.is_recurring) tags.push('repeats')
   if (first?.held) tags.push('on hold')
+  if (first?.startsEarly) tags.push('starts early')
   if (first?.preds.length) {
     tags.push(first.preds.length === 1 ? `after ${first.preds[0].task.content}` : `after ${first.preds.length} blockers`)
   }
