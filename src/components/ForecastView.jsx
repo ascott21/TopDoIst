@@ -156,7 +156,7 @@ function startsEarlyWords(item) {
 // small ring for p4): the last work day before it's due, when the due day
 // has no time for it (due 8am Monday, so Friday). A "!": a day after it was
 // due — overdue work, or work that had to roll over from a day that's
-// already over. Otherwise a hollow ring, so names stay lined up.
+// already over. Otherwise a short dash, so names stay lined up.
 function DueMarker({ item, dayKeyOf, todayKey }) {
   const when = dueLabel(item, todayKey)
   const pri = item.task.priority ?? 1
@@ -201,7 +201,7 @@ function DueMarker({ item, dayKeyOf, todayKey }) {
   return (
     <span className={cls} role="img" aria-label={label} title={label}>
       <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M4.5 8h7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
     </span>
   )
@@ -237,7 +237,8 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
       </div>
       {open && (
         <div className="fc-alloc-meta" id={detailsId}>
-          <PriorityDot priority={item.task.priority} />
+          {/* The marker before the name already shows priority by color. */}
+          <span>p{5 - (item.task.priority ?? 1)}</span>
           <SessionMarker item={item} session={session} label={words ?? 'whole task'} />
           {words && <span className="fc-part-words">{words}</span>}
           {item.isAsap && !item.rolledOver ? (
