@@ -150,17 +150,22 @@ function startsEarlyWords(item) {
 
 // One task in a day's list: just its name until opened (the space right of
 // the title, a button at least 44px wide, toggles the details).
-// Before a task's name in a day's list: whether this is the day it's due
-// (a ringed dot), the last work day before it's due when the due day has
-// no time for it (a hollow ring — due 8am Monday, so Friday), or a day after
-// it was due (a red "!") — overdue work, or work that had to roll over from
-// a day that's already over. Otherwise an empty slot, so names stay lined up.
+// Before a task's name in a day's list, its shape says when it's due and
+// its color says its priority (Todoist's p1 red, p2 orange, p3 blue, p4
+// gray). A ringed dot: this is the day it's due. A hollow ring: the last
+// work day before it's due, when the due day has no time for it (due 8am
+// Monday, so Friday). A "!": a day after it was due — overdue work, or work
+// that had to roll over from a day that's already over. Otherwise a small
+// priority dot (an empty ring for p4), so names stay lined up.
 function DueMarker({ item, dayKeyOf, todayKey }) {
   const when = dueLabel(item, todayKey)
+  const pri = item.task.priority ?? 1
+  const priText = `priority ${5 - pri}`
+  const cls = `fc-due-mark fc-pri-${pri}`
   if (dayKeyOf !== item.dueKey && dayKeyOf === item.lastWorkKey) {
-    const text = `Last work day before it's due (${when})`
+    const text = `Last work day before it's due (${when}), ${priText}`
     return (
-      <span className="fc-due-mark fc-due-today" role="img" aria-label={text} title={text}>
+      <span className={cls} role="img" aria-label={text} title={text}>
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
         </svg>
@@ -169,7 +174,7 @@ function DueMarker({ item, dayKeyOf, todayKey }) {
   }
   if (dayKeyOf === item.dueKey) {
     return (
-      <span className="fc-due-mark fc-due-today" role="img" aria-label={`Due this day (${when})`} title={`Due this day — ${when}`}>
+      <span className={cls} role="img" aria-label={`Due this day (${when}), ${priText}`} title={`Due this day — ${when}, ${priText}`}>
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <circle cx="8" cy="8" r="2.6" fill="currentColor" />
@@ -179,7 +184,7 @@ function DueMarker({ item, dayKeyOf, todayKey }) {
   }
   if (dayKeyOf > item.dueKey) {
     return (
-      <span className="fc-due-mark fc-due-past" role="img" aria-label={`Past due (was due ${when})`} title={`Past due — was due ${when}`}>
+      <span className={cls} role="img" aria-label={`Past due (was due ${when}), ${priText}`} title={`Past due — was due ${when}, ${priText}`}>
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
           <circle cx="8" cy="8" r="7" fill="currentColor" />
           <path d="M8 4.2v4.6" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
@@ -188,7 +193,18 @@ function DueMarker({ item, dayKeyOf, todayKey }) {
       </span>
     )
   }
-  return <span className="fc-due-mark" aria-hidden="true" />
+  const label = priText[0].toUpperCase() + priText.slice(1)
+  return (
+    <span className={cls} role="img" aria-label={label} title={label}>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        {pri > 1 ? (
+          <circle cx="8" cy="8" r="3.6" fill="currentColor" />
+        ) : (
+          <circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        )}
+      </svg>
+    </span>
+  )
 }
 
 function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, isHit, openInDesktopApp, completingIds, onComplete }) {

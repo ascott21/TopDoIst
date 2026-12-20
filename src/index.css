@@ -1030,6 +1030,12 @@ select {
   --fc-part-prev: #a9c4ef;
   /* Darker than the yellow-day color, so the small marker stays visible. */
   --fc-due: #b86e00;
+  /* Todoist's priority colors, for the markers before task names. p4's
+     gray is darker than TopDoist's usual outline so a 12px ring holds up. */
+  --fc-p1: #d1453b;
+  --fc-p2: #eb8909;
+  --fc-p3: #246fe0;
+  --fc-p4: #7e7e7e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1046,6 +1052,10 @@ select {
     --fc-hit-ink: #8fb4f5;
     --fc-part-prev: #3d5f94;
     --fc-due: #f0a54a;
+    --fc-p1: #ec6a60;
+    --fc-p2: #f0a54a;
+    --fc-p3: #5b95f0;
+    --fc-p4: #9a9a9a;
   }
 }
 
@@ -1487,19 +1497,27 @@ select {
   text-decoration: underline;
 }
 
-/* Due this day (ringed dot) or past due (red "!"), before the name. */
+/* Before the name: shape = when it's due, color = priority. */
 .fc-due-mark {
   display: inline-flex;
   width: 12px;
   flex-shrink: 0;
 }
 
-.fc-due-today {
-  color: var(--fc-due);
+.fc-pri-4 {
+  color: var(--fc-p1);
 }
 
-.fc-due-past {
-  color: var(--fc-red);
+.fc-pri-3 {
+  color: var(--fc-p2);
+}
+
+.fc-pri-2 {
+  color: var(--fc-p3);
+}
+
+.fc-pri-1 {
+  color: var(--fc-p4);
 }
 
 /* Has to start before its lead time opens (no work time in its window). */
