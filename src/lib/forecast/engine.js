@@ -631,7 +631,17 @@ export function buildForecast({
       const h = it.alloc.get(d)
       if (h > 0.004) allocations.push({ item: it, hours: h / withBuffer, session: it.sessions.findIndex((x) => x.day === d) })
     }
-    allocations.sort((a, b) => Number(b.item.isAsap) - Number(a.item.isAsap) || b.hours - a.hours)
+    // Order within the day: what most needs doing first. Overdue (ASAP, or
+    // planned past its due date), then due this day, then this day is its
+    // last work day before due, then everything else; biggest share of the
+    // day first within each group.
+    const tier = ({ item }) => {
+      if (item.isAsap || cd.key > item.dueKey) return 0
+      if (cd.key === item.dueKey) return 1
+      if (cd.key === item.lastWorkKey) return 2
+      return 3
+    }
+    allocations.sort((a, b) => tier(a) - tier(b) || b.hours - a.hours)
     const taskHours = loads[d] / withBuffer
     const bufferHours = loads[d] - taskHours
     const cap = cd.capacityHours
