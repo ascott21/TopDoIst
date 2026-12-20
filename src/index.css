@@ -1502,6 +1502,18 @@ select {
   color: var(--fc-red);
 }
 
+/* Has to start before its lead time opens (no work time in its window). */
+.fc-early {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  border: 1px solid var(--fc-due);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  color: var(--fc-due);
+  white-space: nowrap;
+}
+
 /* The rest of the line, right of the title, toggles the details. */
 .fc-alloc-more {
   flex: 1 0 44px;
@@ -1627,6 +1639,11 @@ select {
 .fc-tag-red {
   border-color: var(--fc-red);
   color: var(--fc-red);
+}
+
+.fc-tag-due {
+  border-color: var(--fc-due);
+  color: var(--fc-due);
 }
 
 .fc-event {
