@@ -55,7 +55,7 @@ import TaskTable from './components/TaskTable'
 import UpNext, { UP_NEXT_DROPPABLE_ID } from './components/UpNext'
 import SectionToggle from './components/SectionToggle'
 import DropSection from './components/DropSection'
-import ForecastView from './components/ForecastView'
+import ForecastView, { ForecastSearch } from './components/ForecastView'
 import ForecastSettings from './components/ForecastSettings'
 import { loadPlan, savePlan } from './lib/forecast/blocks'
 import { plannedSpan } from './lib/forecast/lookup'
@@ -323,6 +323,9 @@ export default function App() {
   const [openInDesktopApp, setOpenInDesktopApp] = useState(loadOpenInDesktopApp)
   const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
   const [searchQuery, setSearchQuery] = useState('')
+  // The top row's search field, open or not, for each view. Closing it keeps
+  // what's searched for (the button stays lit); × or Esc clears it.
+  const [searchOpen, setSearchOpen] = useState({ tasks: false, forecast: false })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [view, setView] = useState(loadView)
   // The task searched for on the Forecast ("when will I work on X?"); also
@@ -748,6 +751,7 @@ export default function App() {
   // A task's When? button: the Forecast, with that task searched for.
   function showInForecast(taskId) {
     setForecastTaskId(taskId)
+    setSearchOpen((prev) => ({ ...prev, forecast: true }))
     setView('forecast')
     window.scrollTo({ top: 0 })
   }
@@ -1027,17 +1031,74 @@ export default function App() {
     )
   }
 
+  const searchIsOpen = searchOpen[view] && (view === 'tasks' || !!forecast)
+  const searchActive = view === 'tasks' ? searchQuery !== '' : forecastTaskId !== null
+  const setSearchOpenHere = (open) => setSearchOpen((prev) => ({ ...prev, [view]: open }))
+  const closeTasksSearch = () => {
+    setSearchQuery('')
+    setSearchOpenHere(false)
+  }
+
   const syncStatus = <SyncStatus user={auth.user} status={sync.status} lastSyncedAt={sync.lastSyncedAt} />
   const activeDragTask = activeDragId ? tasksById[activeDragId] : null
 
   return (
     <div className="app">
-      <header className="app-header">
+      <header className={`app-header${searchIsOpen ? ' is-searching' : ''}`}>
         <div className="app-title">
           <img src="/icon.svg" alt="" width="28" height="28" className="app-logo" />
           <h1>TopDoist</h1>
         </div>
+        {searchIsOpen && view === 'tasks' && (
+          <div className="app-header-search">
+            <div className="search-bar">
+              <input
+                type="text"
+                placeholder="Search tasks…"
+                value={searchQuery}
+                autoFocus
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') closeTasksSearch()
+                }}
+                aria-label="Search tasks"
+              />
+              {searchQuery && (
+                <button type="button" className="icon-button" onClick={closeTasksSearch} aria-label="Clear search">
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {searchIsOpen && view === 'forecast' && (
+          <div className="app-header-search">
+            <ForecastSearch
+              tasks={tasks}
+              projectsById={projectsById}
+              forecast={forecast}
+              selectedTask={forecastTaskId ? tasksById[forecastTaskId] ?? null : null}
+              onSelect={setForecastTaskId}
+              onClose={() => setSearchOpenHere(false)}
+              autoFocus={!forecastTaskId}
+            />
+          </div>
+        )}
         <div className="app-header-actions">
+          <button
+            type="button"
+            className={`icon-button search-toggle${searchIsOpen || searchActive ? ' is-active' : ''}`}
+            onClick={() => setSearchOpenHere(!searchIsOpen)}
+            aria-label={view === 'forecast' ? 'Find a task in the forecast' : 'Search tasks'}
+            aria-pressed={searchIsOpen}
+            title={view === 'forecast' ? 'When will I work on…?' : 'Search tasks'}
+            disabled={view === 'forecast' && !forecast}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10.4 10.4L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1056,7 +1117,7 @@ export default function App() {
           >
             ⚙
           </button>
-          <button type="button" className="link-button" onClick={handleSignOut}>
+          <button type="button" className="link-button sign-out" onClick={handleSignOut}>
             Sign out
           </button>
         </div>
@@ -1145,25 +1206,6 @@ export default function App() {
           />
 
           <main className="app-main">
-            <div className="search-bar">
-              <input
-                type="text"
-                placeholder="Search tasks…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search tasks"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                >
-                  ×
-                </button>
-              )}
-            </div>
             <DropSection id={RANKED_DROPPABLE_ID} className="ranked">
               <SectionToggle
                 title="Tasks"

@@ -326,7 +326,13 @@ function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete,
   )
 }
 
-function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffer, completingIds, onComplete, hitHours, dimmed, rowProps }) {
+// "3h tasks + 45m buffer", for the combined Tasks column's tip.
+function tasksTip(taskHours, bufferHours, what) {
+  if (bufferHours <= 0.004) return what
+  return `${what}: ${formatHours(taskHours)} tasks + ${formatHours(bufferHours)} buffer for unplanned work`
+}
+
+function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, completingIds, onComplete, hitHours, dimmed, rowProps }) {
   const noTaskTime = day.capacityHours <= 0.01 && day.taskHours <= 0.05
   const isHit = hitHours > 0
   return (
@@ -344,14 +350,9 @@ function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, showBuffe
             <span className="fc-num" title="Meetings, reserved time and gaps too short to use">
               {formatHours(day.busyHours)}
             </span>
-            <span className="fc-num" title="Planned task work">
-              {formatHours(day.taskHours)}
+            <span className="fc-num" title={tasksTip(day.taskHours, day.bufferHours, 'Planned task work')}>
+              {formatHours(day.taskHours + day.bufferHours)}
             </span>
-            {showBuffer && (
-              <span className="fc-num fc-muted" title="Room kept for unplanned work">
-                {formatHours(day.bufferHours)}
-              </span>
-            )}
             <span className={`fc-num fc-free fc-free-${day.status}`} title="Task time left over">
               {formatSignedHours(day.freeHours)}
             </span>
@@ -510,7 +511,8 @@ function SearchResult({ task, result, forecast, settings, projectsById, sections
   )
 }
 
-function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect }) {
+// Lives in the app's top row, behind its search button.
+export function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect, onClose, autoFocus }) {
   const [query, setQuery] = useState(selectedTask?.content ?? '')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -534,6 +536,7 @@ function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect 
     setQuery('')
     setOpen(false)
     onSelect(null)
+    onClose?.()
   }
   const listId = 'fc-search-list'
   const showList = open && query.trim() !== ''
@@ -550,6 +553,7 @@ function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect 
           aria-activedescendant={showList && matches[active] ? `fc-sug-${matches[active].id}` : undefined}
           aria-label="Find a task in the forecast"
           placeholder="When will I work on…?"
+          autoFocus={autoFocus}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -572,6 +576,7 @@ function ForecastSearch({ tasks, projectsById, forecast, selectedTask, onSelect 
             } else if (e.key === 'Escape') {
               if (showList) setOpen(false)
               else if (query) clear()
+              else onClose?.()
             }
           }}
         />
@@ -708,6 +713,7 @@ export default function ForecastView({
 
   const { days, totals, crunches, notes, todayKey } = forecast
   const showBuffer = settings.bufferPercent > 0
+  const sumDays = (key) => days.reduce((s, d) => s + d[key], 0)
   // Non-work days with nothing on them would just be noise.
   const shown = days.filter((d) => d.isWorkday || d.taskHours > 0.05 || d.events.some((e) => e.busy && !e.allDay))
   const weeks = groupWeeks(shown)
@@ -730,14 +736,7 @@ export default function ForecastView({
   const idxKey = (i) => days[i]?.key ?? dayKey(addDays(keyToDate(todayKey), i))
 
   return (
-    <div className={`forecast${showBuffer ? ' has-buffer' : ''}`}>
-      <ForecastSearch
-        tasks={tasks}
-        projectsById={projectsById}
-        forecast={forecast}
-        selectedTask={selectedTask}
-        onSelect={onSelectTask}
-      />
+    <div className="forecast">
       {selectedTask && result && (
         <SearchResult
           task={selectedTask}
@@ -754,32 +753,36 @@ export default function ForecastView({
 
       <CalendarStatus calendarState={calendarState} settings={settings} onOpenSettings={onOpenSettings} />
 
+      {/* Same order as the week table: busy | tasks (buffer included) | free,
+          then the days that are short on free time. */}
       <div className="fc-summary">
         <div className="fc-stat">
-          <span className="fc-stat-value">{formatHours(totals.dueHours)}</span>
-          <span className="fc-stat-label">of task work due</span>
-          {totals.aheadHours > 0.05 && (
-            <span className="fc-stat-label" title="Planned in these weeks for tasks due after them">
-              + {formatHours(totals.aheadHours)} on later tasks
-            </span>
-          )}
-          {totals.bufferHours > 0.05 && (
-            <span className="fc-stat-label" title={`Room kept for unplanned work: ${settings.bufferPercent}% of planned tasks`}>
-              + {formatHours(totals.bufferHours)} buffer
-            </span>
+          <span className="fc-stat-label">Busy</span>
+          <span className="fc-stat-value">{formatHours(sumDays('busyHours'))}</span>
+          <span className="fc-stat-label">meetings, reserved, gaps</span>
+        </div>
+        <div className="fc-stat" title={tasksTip(sumDays('taskHours'), sumDays('bufferHours'), 'Planned task work')}>
+          <span className="fc-stat-label">Tasks</span>
+          <span className="fc-stat-value">{formatHours(sumDays('taskHours') + sumDays('bufferHours'))}</span>
+          {sumDays('bufferHours') > 0.05 && (
+            <span className="fc-stat-label">incl. {formatHours(sumDays('bufferHours'))} buffer</span>
           )}
         </div>
         <div className="fc-stat">
-          <span className="fc-stat-value">{formatHours(totals.capacityHours)}</span>
-          <span className="fc-stat-label">of task time available</span>
+          <span className="fc-stat-label">Free</span>
+          <span className="fc-stat-value">{formatSignedHours(sumDays('freeHours'))}</span>
+          <span className="fc-stat-label">task time left</span>
         </div>
-        <div className={`fc-stat${totals.redDays ? ' fc-stat-red' : ''}`}>
-          <span className="fc-stat-value">{totals.redDays}</span>
-          <span className="fc-stat-label">{totals.redDays === 1 ? 'red day' : 'red days'}</span>
-        </div>
-        <div className={`fc-stat${totals.yellowDays ? ' fc-stat-yellow' : ''}`}>
-          <span className="fc-stat-value">{totals.yellowDays}</span>
-          <span className="fc-stat-label">{totals.yellowDays === 1 ? 'yellow day' : 'yellow days'}</span>
+        <div className="fc-stat">
+          <span className="fc-stat-label">Flagged days</span>
+          {totals.redDays === 0 && totals.yellowDays === 0 ? (
+            <span className="fc-stat-value fc-muted">None</span>
+          ) : (
+            <span className="fc-stat-flags">
+              {totals.redDays > 0 && <span className="fc-flag fc-flag-red">{totals.redDays} red</span>}
+              {totals.yellowDays > 0 && <span className="fc-flag fc-flag-yellow">{totals.yellowDays} yellow</span>}
+            </span>
+          )}
         </div>
       </div>
       <p className="fc-caption">
@@ -867,16 +870,10 @@ export default function ForecastView({
                 <span className="fc-col-label">Busy</span>
                 {formatHours(sum('busyHours'))}
               </span>
-              <span className="fc-num" title="Planned task work this week">
+              <span className="fc-num" title={tasksTip(sum('taskHours'), sum('bufferHours'), 'Planned task work this week')}>
                 <span className="fc-col-label">Tasks</span>
-                {formatHours(sum('taskHours'))}
+                {formatHours(sum('taskHours') + sum('bufferHours'))}
               </span>
-              {showBuffer && (
-                <span className="fc-num" title="Room kept for unplanned work this week">
-                  <span className="fc-col-label">Buffer</span>
-                  {formatHours(sum('bufferHours'))}
-                </span>
-              )}
               <span className="fc-num" title="Task time left over this week">
                 <span className="fc-col-label">Free</span>
                 {formatSignedHours(sum('freeHours'))}
@@ -892,7 +889,6 @@ export default function ForecastView({
                     expanded={expanded.has(day.key)}
                     onToggle={() => toggle(day.key)}
                     openInDesktopApp={openInDesktopApp}
-                    showBuffer={showBuffer}
                     completingIds={completingIds}
                     onComplete={onComplete}
                     hitHours={hits.get(day.key) ?? 0}
