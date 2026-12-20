@@ -633,15 +633,17 @@ export function buildForecast({
     }
     // Order within the day: what most needs doing first. Overdue (ASAP, or
     // planned past its due date), then due this day, then this day is its
-    // last work day before due, then everything else; biggest share of the
-    // day first within each group.
+    // last work day before due, then everything else. Within each group,
+    // highest priority first (Todoist API: 4 = p1), then the biggest share
+    // of the day.
     const tier = ({ item }) => {
       if (item.isAsap || cd.key > item.dueKey) return 0
       if (cd.key === item.dueKey) return 1
       if (cd.key === item.lastWorkKey) return 2
       return 3
     }
-    allocations.sort((a, b) => tier(a) - tier(b) || b.hours - a.hours)
+    const priority = ({ item }) => item.task.priority ?? 1
+    allocations.sort((a, b) => tier(a) - tier(b) || priority(b) - priority(a) || b.hours - a.hours)
     const taskHours = loads[d] / withBuffer
     const bufferHours = loads[d] - taskHours
     const cap = cd.capacityHours
