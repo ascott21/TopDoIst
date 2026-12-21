@@ -7,8 +7,10 @@
 //    one per projected occurrence) with its own length (duration or the
 //    default) and a window: from its start (lead-time label, else today for
 //    one-off tasks, else the day after the previous occurrence) to its due
-//    date. A window with no task time at all (a holiday where the lead time
-//    opens) starts early instead, on the last work day before it
+//    date. Subtasks without a date use their parent's, and a parent only
+//    adds the time its subtasks don't cover (subtasks.js). A window with no
+//    task time at all (a holiday where the lead time opens) starts early
+//    instead, on the last work day before it
 //    (`startsEarly`). All planning below uses `hours`, which is that length plus its
 //    share of the buffer for unplanned work, so every day a task is planned
 //    on keeps room for the buffer too. What's reported splits the two:
@@ -48,6 +50,7 @@ import { computeDayCapacities, taskHoursBetween } from './capacity.js'
 import { placeAsap, placeBlocks, worthMoving } from './blocks.js'
 import { nextOccurrences, parseRecurrence } from './recurrence.js'
 import { resolveForecastProjectIds } from './settings.js'
+import { minutesBeyondSubtasks, subtaskInheritance } from './subtasks.js'
 
 const MAX_COMPUTE_DAYS = 183
 const EPS = 1e-6
@@ -241,45 +244,61 @@ export function buildForecast({
     return own !== null ? { minutes: own, usedDefault: false } : { minutes: settings.defaultDurationMinutes, usedDefault: true }
   }
 
+  // Each task's due date, labels and blockers, a subtask without a date
+  // taking its parent's.
+  const effective = subtaskInheritance({
+    tasksById,
+    isLead: (l) => Object.hasOwn(leadTimes, l.toLowerCase()),
+    isHold: (l) => holdLabels.includes(l.toLowerCase()),
+    blockerIds: (t) => blockerIdsFromDescription(t.description),
+  })
+  const family = {
+    childrenOf: (t) => childrenByParent.get(t.id) ?? [],
+    minutesOf: (t) => minutesFor(t).minutes,
+    isRecurring: (t) => Boolean(effective(t).due?.is_recurring),
+  }
+
   // Prepare: which tasks count, and how long each takes.
   const prepared = []
   for (const task of inScope) {
-    const lead = leadInfo(task, leadTimes, now, holdLabels)
+    const eff = effective(task)
+    const lead = leadInfo({ ...task, due: eff.due, labels: eff.labels }, leadTimes, now, holdLabels)
     const held = Boolean(lead.heldBy)
     // On-hold tasks are left out unless the setting counts them (then they're
     // back-loaded into their last few work days, below).
-    if ((held && !settings.includeHeld) || (held && !task.due?.date)) {
+    if ((held && !settings.includeHeld) || (held && !eff.due?.date)) {
       notes.held.push(task)
       continue
     }
-    if (!task.due?.date) {
+    if (!eff.due?.date) {
       notes.undated.push(task)
       continue
     }
-    // A parent with open subtasks only adds whatever its own estimate has
-    // beyond the subtasks' (they're counted on their own).
-    let { minutes, usedDefault } = minutesFor(task)
-    const children = childrenByParent.get(task.id)
-    if (children?.length) {
-      const own = taskDurationMinutes(task)
-      const childSum = children.reduce((s, c) => s + minutesFor(c).minutes, 0)
-      minutes = own === null ? 0 : Math.max(0, own - childSum)
-      usedDefault = false
-    }
-    if (!(minutes > 0)) {
-      if (children?.length) notes.viaSubtasks.push(task)
-      continue
-    }
-    prepared.push({ task, hours: (minutes * withBuffer) / 60, usedDefault, held })
+    // A parent with open subtasks only adds whatever its length has beyond
+    // theirs (they're counted on their own). Later repeats can differ from
+    // the current one: a one-off subtask isn't part of them.
+    const hasChildren = family.childrenOf(task).length > 0
+    const minutes = minutesBeyondSubtasks(task, family)
+    const laterMinutes = eff.due.is_recurring ? minutesBeyondSubtasks(task, { ...family, later: true }) : 0
+    if (!(minutes > 0) && hasChildren) notes.viaSubtasks.push(task)
+    if (!(minutes > 0) && !(laterMinutes > 0)) continue
+    prepared.push({
+      task,
+      eff,
+      hours: (minutes * withBuffer) / 60,
+      laterHours: (laterMinutes * withBuffer) / 60,
+      usedDefault: !hasChildren && minutesFor(task).usedDefault,
+      held,
+    })
   }
 
   // How far to compute: the horizon, stretched to cover the deadlines of
   // one-off tasks whose windows start inside it (their time is spread over
   // their whole window, so the days after the horizon matter), capped.
   let computeDays = horizonDays
-  for (const { task } of prepared) {
-    if (task.due.is_recurring) continue
-    computeDays = Math.max(computeDays, idxOf(task.due.date.slice(0, 10)) + 1)
+  for (const { eff } of prepared) {
+    if (eff.due.is_recurring) continue
+    computeDays = Math.max(computeDays, idxOf(eff.due.date.slice(0, 10)) + 1)
   }
   computeDays = Math.min(MAX_COMPUTE_DAYS, Math.max(horizonDays, computeDays))
   const lastIdx = computeDays - 1
@@ -298,37 +317,42 @@ export function buildForecast({
   // Build work items.
   const items = []
   const firstItemByTaskId = new Map()
-  for (const { task, hours, usedDefault, held } of prepared) {
-    const firstKey = task.due.date.slice(0, 10)
-    const timePart = task.due.date.length > 10 ? task.due.date.slice(10) : ''
+  for (const { task, eff, hours, laterHours, usedDefault, held } of prepared) {
+    const firstKey = eff.due.date.slice(0, 10)
+    const timePart = eff.due.date.length > 10 ? eff.due.date.slice(10) : ''
     let keys = [firstKey]
-    if (task.due.is_recurring) {
-      const rule = parseRecurrence(task.due.string, today)
+    if (eff.due.is_recurring) {
+      const rule = parseRecurrence(eff.due.string, today)
       if (rule) keys = keys.concat(nextOccurrences(rule, firstKey, expandEndKey))
-      else notes.unexpanded.push(task)
+      else {
+        const source = eff.dueFrom ?? task // whose repeat pattern it is
+        if (!notes.unexpanded.includes(source)) notes.unexpanded.push(source)
+      }
     }
 
     let prevKey = null
     keys.forEach((key, n) => {
-      const due = { ...task.due, date: key + timePart }
-      const lead = leadInfo({ ...task, due }, leadTimes, now, [])
+      const due = { ...eff.due, date: key + timePart }
+      const lead = leadInfo({ ...task, labels: eff.labels, due }, leadTimes, now, [])
       let release = n === 0 ? today : addDays(keyToDate(prevKey), 1)
       if (lead.opensAt) {
         const opens = startOfDay(lead.opensAt)
         release = n === 0 ? opens : new Date(Math.max(opens.getTime(), release.getTime()))
       }
       prevKey = key
-      let isAsap = n === 0 && dueInstant(task.due) < now
+      const ownHours = n === 0 ? hours : laterHours
+      if (!(ownHours > 0)) return // this one's all in its subtasks
+      let isAsap = n === 0 && dueInstant(eff.due) < now
       let releaseIdx = Math.max(0, daysBetween(today, release))
       let deadlineIdx = idxOf(key)
       if (releaseIdx > lastIdx) return
-      let itemHours = hours
+      let itemHours = ownHours
       // Per-day limits for partial days: the due day when it's due mid-day,
       // and the start day when a lead time in hours opens mid-day.
       const dayBounds = new Map()
       if (!isAsap && deadlineIdx > lastIdx) {
         // Only the part of the window we compute counts (pro rata by days).
-        itemHours = (hours * (lastIdx - releaseIdx + 1)) / (deadlineIdx - releaseIdx + 1)
+        itemHours = (ownHours * (lastIdx - releaseIdx + 1)) / (deadlineIdx - releaseIdx + 1)
         deadlineIdx = lastIdx
         notes.clipped++
       } else if (!isAsap) {
@@ -372,6 +396,8 @@ export function buildForecast({
         task,
         dueKey: key,
         due,
+        dueFrom: eff.dueFrom, // the parent its date came from, if any
+        blockerIds: eff.blockerIds,
         occurrence: n,
         hours: itemHours,
         taskHours: itemHours / withBuffer,
@@ -395,21 +421,22 @@ export function buildForecast({
   // Dependencies (first occurrence of a blocked task only).
   for (const item of items) {
     if (item.occurrence !== 0 || item.isAsap) continue
-    for (const blockerId of blockerIdsFromDescription(item.task.description)) {
+    for (const blockerId of item.blockerIds) {
       const blocker = tasksById[blockerId]
       if (!blocker || blocker.id === item.task.id) continue
       // Same rule as the dependency automation: a recurring blocker only
       // blocks when its date is on or before the blocked task's.
-      if (blocker.due?.is_recurring && blocker.due.date.slice(0, 10) > item.dueKey) continue
+      const blockerDue = effective(blocker).due
+      if (blockerDue?.is_recurring && blockerDue.date.slice(0, 10) > item.dueKey) continue
       const blockerItem = firstItemByTaskId.get(blocker.id)
       if (blockerItem) {
         if (!blockerItem.preds.includes(item) && !item.preds.includes(blockerItem)) {
           item.preds.push(blockerItem)
           blockerItem.succs.push(item)
         }
-      } else if (blocker.due?.date) {
+      } else if (blockerDue?.date) {
         // Outside the forecast (another project, on hold): wait for its due date.
-        item.release = Math.min(item.deadline, Math.max(item.release, idxOf(blocker.due.date.slice(0, 10))))
+        item.release = Math.min(item.deadline, Math.max(item.release, idxOf(blockerDue.date.slice(0, 10))))
         item.externalBlockers.push(blocker)
         notes.outOfScopeBlockers++
       }
@@ -718,6 +745,10 @@ export function buildForecast({
     // Which tasks the forecast looks at (its projects, after the assignment
     // filter), for explaining why a task isn't in it.
     scopeTaskIds: new Set(inScope.map((t) => t.id)),
+    // Subtasks going by a parent's date: id -> { due, from }.
+    inheritedDue: new Map(
+      inScope.filter((t) => effective(t).dueFrom).map((t) => [t.id, { due: effective(t).due, from: effective(t).dueFrom }]),
+    ),
     projectIds,
     todayKey: dayKey(today),
     horizonEndKey: dayKey(addDays(today, horizonDays - 1)),

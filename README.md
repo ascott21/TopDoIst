@@ -522,7 +522,12 @@ its due date:
   task until the blocker's due date. A recurring blocker only blocks when
   it's due on or before the blocked task (same rule as the automation).
 - **Subtasks** count on their own; a parent with open subtasks only adds
-  whatever its own duration has beyond theirs.
+  whatever its duration (or the default) has beyond theirs. A subtask with
+  no due date uses its parent's, repeat pattern included, along with the
+  parent's lead-time label (unless it has its own), hold label and blockers.
+  When the parent repeats, a one-off subtask with its own date only comes
+  off the current repeat. An on-hold subtask still comes off its parent's
+  time: that part of the work is waiting too.
 - **On hold** (hold labels, e.g. `waiting`): left out by default. Turn on
   *Count on-hold tasks* in Forecast settings to include them back-loaded:
   each is assumed to free up for its last few work days before it's due
@@ -597,7 +602,10 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   and a list of its sessions; every day it's planned on opens, with its
   rows highlighted and its share of each bar outlined, and the other days
   fade. Tasks the forecast doesn't have say why (no due date, on hold, not
-  in its projects, counted through subtasks). On the Tasks view, the small
+  in its projects). A parent's card also lists its open subtasks, each
+  with its own sessions or why it has none, and all of their days are
+  highlighted; the parent's own sessions show only when it has time beyond
+  its subtasks. On the Tasks view, the small
   calendar icon after a task's duration opens the Forecast with that task
   searched for; hovering it says when it was planned the last time the
   Forecast was open.

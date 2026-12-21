@@ -50,7 +50,7 @@ test('a task split over several days lists each session in order', () => {
   const total = found.sessions.reduce((s, x) => s + x.hours, 0)
   assert.ok(Math.abs(total - 20) < 0.01)
   assert.equal(found.laterHours, 0)
-  assert.equal(hitDays(found).size, found.sessions.length)
+  assert.equal(hitDays({ own: found, subtasks: [] }).size, found.sessions.length)
 
   // Each day's piece knows which session it is.
   const item = found.first
