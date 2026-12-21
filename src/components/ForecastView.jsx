@@ -33,6 +33,15 @@ export function formatHours(h) {
   return formatMinutes(Math.max(1, Math.round(h * 60)))
 }
 
+// For the overview (summary cards, week and day rows, crunches): to the
+// nearest 10 minutes, so it isn't full of odd minutes. A day's drop-down,
+// search results and hover tips stay exact. A few minutes reads "<10m", not "0h".
+export function formatRoundedHours(h) {
+  if (!(h > 0.004)) return '0h'
+  const tens = Math.round((h * 60) / 10)
+  return tens === 0 ? '<10m' : formatMinutes(tens * 10)
+}
+
 function dayLabel(key, todayKey) {
   if (key === todayKey) return 'Today'
   return DAY_FORMAT.format(keyToDate(key))
@@ -52,8 +61,8 @@ function dueLabel(item, todayKey) {
 }
 
 // Free time can go negative (overbooked): "−1h 30m".
-function formatSignedHours(h) {
-  return h < -0.004 ? `−${formatHours(-h)}` : formatHours(h)
+function formatSignedHours(h, format = formatHours) {
+  return h < -0.004 ? `−${format(-h)}` : format(h)
 }
 
 function TaskLink({ task, openInDesktopApp, className }) {
@@ -348,13 +357,13 @@ function DayRow({ day, todayKey, expanded, onToggle, openInDesktopApp, completin
         ) : (
           <>
             <span className="fc-num" title="Meetings, reserved time and gaps too short to use">
-              {formatHours(day.busyHours)}
+              {formatRoundedHours(day.busyHours)}
             </span>
             <span className="fc-num" title={tasksTip(day.taskHours, day.bufferHours, 'Planned task work')}>
-              {formatHours(day.taskHours + day.bufferHours)}
+              {formatRoundedHours(day.taskHours + day.bufferHours)}
             </span>
             <span className={`fc-num fc-free fc-free-${day.status}`} title="Task time left over">
-              {formatSignedHours(day.freeHours)}
+              {formatSignedHours(day.freeHours, formatRoundedHours)}
             </span>
           </>
         )}
@@ -758,19 +767,19 @@ export default function ForecastView({
       <div className="fc-summary">
         <div className="fc-stat">
           <span className="fc-stat-label">Busy</span>
-          <span className="fc-stat-value">{formatHours(sumDays('busyHours'))}</span>
+          <span className="fc-stat-value">{formatRoundedHours(sumDays('busyHours'))}</span>
           <span className="fc-stat-label">meetings, reserved, gaps</span>
         </div>
         <div className="fc-stat" title={tasksTip(sumDays('taskHours'), sumDays('bufferHours'), 'Planned task work')}>
           <span className="fc-stat-label">Tasks</span>
-          <span className="fc-stat-value">{formatHours(sumDays('taskHours') + sumDays('bufferHours'))}</span>
+          <span className="fc-stat-value">{formatRoundedHours(sumDays('taskHours') + sumDays('bufferHours'))}</span>
           {sumDays('bufferHours') > 0.05 && (
-            <span className="fc-stat-label">incl. {formatHours(sumDays('bufferHours'))} buffer</span>
+            <span className="fc-stat-label">incl. {formatRoundedHours(sumDays('bufferHours'))} buffer</span>
           )}
         </div>
         <div className="fc-stat">
           <span className="fc-stat-label">Free</span>
-          <span className="fc-stat-value">{formatSignedHours(sumDays('freeHours'))}</span>
+          <span className="fc-stat-value">{formatSignedHours(sumDays('freeHours'), formatRoundedHours)}</span>
           <span className="fc-stat-label">task time left</span>
         </div>
         <div className="fc-stat">
@@ -787,7 +796,7 @@ export default function ForecastView({
       </div>
       <p className="fc-caption">
         Next {settings.horizonWeeks} {settings.horizonWeeks === 1 ? 'week' : 'weeks'}
-        {totals.overdueHours > 0.01 && <> · includes {formatHours(totals.overdueHours)} overdue, placed first</>}
+        {totals.overdueHours > 0.01 && <> · includes {formatRoundedHours(totals.overdueHours)} overdue, placed first</>}
       </p>
 
       {!selectedTask && crunches.length > 0 && (
@@ -809,12 +818,12 @@ export default function ForecastView({
                   <li key={`${c.start}-${c.end}`}>
                     <strong>{rangeLabel(idxKey(c.start), idxKey(c.end))}</strong>:{' '}
                     {c.capacity < 0.05 ? (
-                      <>{formatHours(c.taskHours)} of work and no task time (check its lead time or your time off)</>
+                      <>{formatRoundedHours(c.taskHours)} of work and no task time (check its lead time or your time off)</>
                     ) : (
                       <>
-                        {formatHours(c.short)} short — {formatHours(c.taskHours)} of work
-                        {c.bufferHours > 0.004 && <> + {formatHours(c.bufferHours)} buffer</>},{' '}
-                        {formatHours(c.capacity)} of task time
+                        {formatRoundedHours(c.short)} short — {formatRoundedHours(c.taskHours)} of work
+                        {c.bufferHours > 0.004 && <> + {formatRoundedHours(c.bufferHours)} buffer</>},{' '}
+                        {formatRoundedHours(c.capacity)} of task time
                       </>
                     )}
                     <span className="fc-list-sub">
@@ -868,15 +877,15 @@ export default function ForecastView({
               </button>
               <span className="fc-num" title="Meetings, reserved time and short gaps this week">
                 <span className="fc-col-label">Busy</span>
-                {formatHours(sum('busyHours'))}
+                {formatRoundedHours(sum('busyHours'))}
               </span>
               <span className="fc-num" title={tasksTip(sum('taskHours'), sum('bufferHours'), 'Planned task work this week')}>
                 <span className="fc-col-label">Tasks</span>
-                {formatHours(sum('taskHours') + sum('bufferHours'))}
+                {formatRoundedHours(sum('taskHours') + sum('bufferHours'))}
               </span>
               <span className="fc-num" title="Task time left over this week">
                 <span className="fc-col-label">Free</span>
-                {formatSignedHours(sum('freeHours'))}
+                {formatSignedHours(sum('freeHours'), formatRoundedHours)}
               </span>
             </div>
             {open && (
