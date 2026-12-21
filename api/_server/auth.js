@@ -5,7 +5,7 @@
 // only ever gets the current access token, which it uses to talk to Todoist
 // directly. What identifies the browser is a random session cookie, stored
 // here only as a hash.
-import { timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { cookie, isOwnPost, json, readCookie, redirect } from './http.js'
 import { randomToken, sha256 } from './store.js'
 import { hasTrmnlKey } from './trmnlKeys.js'
@@ -39,6 +39,32 @@ function publicOrigin(request, config) {
 
 const callbackUrl = (origin) => `${origin}/api/auth/callback`
 
+// Where Todoist sends you back after asking: here, except on a preview, where
+// it's the live site (see returnHost in config.js).
+const returnOrigin = (request, config) =>
+  config.returnHost ? `https://${config.returnHost}` : publicOrigin(request, config)
+
+// A preview's sign-in carries its own address in the state, signed with the
+// Todoist client secret, so the live site passes the answer only to our own
+// previews and can't be used to send people anywhere else. "~" can't appear
+// in a random token, an address or a signature.
+const relaySignature = (config, nonce, host) =>
+  createHmac('sha256', config.clientSecret).update(`topdoist-relay:${nonce}:${host}`).digest('base64url')
+
+function relayState(config, host) {
+  const nonce = randomToken()
+  return `${nonce}~${host}~${relaySignature(config, nonce, host)}`
+}
+
+// The preview address a state asks to be passed on to, or null.
+function relayHost(state, config) {
+  const parts = String(state ?? '').split('~')
+  if (parts.length !== 3 || !config.clientSecret) return null
+  const [nonce, host, signature] = parts
+  if (!/^[a-z0-9.-]+$/.test(host)) return null
+  return sameText(signature, relaySignature(config, nonce, host)) ? host : null
+}
+
 // GET /api/auth/login
 export async function login(request, { config }) {
   if (config.problems.length) {
@@ -48,13 +74,13 @@ export async function login(request, { config }) {
   // The cookies below have to be set on the address Todoist sends you back to.
   if (origin !== new URL(request.url).origin) return redirect(`${origin}/api/auth/login`)
 
-  const state = randomToken()
+  const state = config.returnHost ? relayState(config, new URL(origin).host) : randomToken()
   const url = new URL(AUTHORIZE_URL)
   url.search = new URLSearchParams({
     client_id: config.clientId,
     scope: SCOPE,
     state,
-    redirect_uri: callbackUrl(origin),
+    redirect_uri: callbackUrl(returnOrigin(request, config)),
     response_type: 'code',
   })
   return redirect(url.toString(), [cookie(STATE_COOKIE, state, STATE_SECONDS)])
@@ -66,7 +92,13 @@ export async function callback(request, deps) {
   const done = (result, cookies = []) => redirect(`/?signin=${result}`, [cookie(STATE_COOKIE, '', 0), ...cookies])
   if (config.problems.length) return done('not-configured')
 
-  const params = new URL(request.url).searchParams
+  const here = new URL(request.url)
+  const params = here.searchParams
+  // On the live site: an answer meant for a preview goes straight on to it,
+  // which checks it against its own cookie as usual.
+  const passOnTo = relayHost(params.get('state'), config)
+  if (passOnTo && passOnTo !== here.host) return redirect(`https://${passOnTo}/api/auth/callback?${params}`)
+
   if (!sameText(params.get('state'), readCookie(request, STATE_COOKIE))) return done('expired')
   if (params.get('error')) return done(params.get('error') === 'access_denied' ? 'declined' : 'failed')
   if (!params.get('code')) return done('failed')
@@ -75,7 +107,7 @@ export async function callback(request, deps) {
     const grant = await requestToken(deps, {
       grant_type: 'authorization_code',
       code: params.get('code'),
-      redirect_uri: callbackUrl(publicOrigin(request, config)),
+      redirect_uri: callbackUrl(returnOrigin(request, config)),
     })
     if (!grant.ok) return done('failed')
     const user = await fetchUser(deps, grant.accessToken)

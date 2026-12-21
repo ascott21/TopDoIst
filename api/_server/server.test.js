@@ -14,10 +14,10 @@ function setUp({ env = {}, user } = {}) {
   const todoist = fakeTodoist({ user, now })
   const deps = { env: { ...FAKE_ENV, ...env }, fetch: fakeFetch(redis, todoist), now }
 
-  function browser() {
+  function browser(origin = ORIGIN) {
     const jar = new Map()
     async function request(path, { method = 'GET', body, headers = {} } = {}) {
-      const req = new Request(`${ORIGIN}${path}`, {
+      const req = new Request(`${origin}${path}`, {
         method,
         body: body === undefined ? undefined : JSON.stringify(body),
         headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...headers },
@@ -31,7 +31,7 @@ function setUp({ env = {}, user } = {}) {
       return res
     }
     const post = (path, body = {}, headers) =>
-      request(path, { method: 'POST', body, headers: { origin: ORIGIN, ...headers } })
+      request(path, { method: 'POST', body, headers: { origin, ...headers } })
     async function signIn(code = 'good') {
       const start = await request('/api/auth/login')
       const state = new URL(start.headers.get('location')).searchParams.get('state')
@@ -224,4 +224,49 @@ test('setup: what is missing is named, test deployments are kept apart, and the 
   const live = setUp({ env: { VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'topdoist.live' } })
   const moved = await live.browser().request('/api/auth/login')
   assert.equal(moved.headers.get('location'), 'https://topdoist.live/api/auth/login')
+})
+
+test('a preview signs in by way of the live site, which passes the answer on only to a preview that signed it', async () => {
+  const PREVIEW = 'topdoist-git-some-branch-me-projects.vercel.app'
+  const LIVE = 'topdoist.live'
+  const preview = setUp({ env: { VERCEL_ENV: 'preview', VERCEL_BRANCH_URL: PREVIEW, VERCEL_PROJECT_PRODUCTION_URL: LIVE } })
+  const live = setUp({ env: { VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: LIVE } })
+  const exchanges = []
+  const previewFetch = preview.deps.fetch
+  preview.deps.fetch = (url, init) => {
+    if (String(url).endsWith('/oauth/access_token')) exchanges.push(new URLSearchParams(init.body).get('redirect_uri'))
+    return previewFetch(url, init)
+  }
+  const onPreview = preview.browser(`https://${PREVIEW}`)
+
+  // Todoist is asked to send you back to the live site, the one address registered with it.
+  const start = new URL((await onPreview.request('/api/auth/login')).headers.get('location'))
+  assert.equal(start.searchParams.get('redirect_uri'), `https://${LIVE}/api/auth/callback`)
+  const state = start.searchParams.get('state')
+
+  // The live site passes the answer on without signing anyone in itself.
+  const onLive = live.browser(`https://${LIVE}`)
+  const query = new URLSearchParams({ code: 'good', state })
+  const passed = new URL((await onLive.request(`/api/auth/callback?${query}`)).headers.get('location'))
+  assert.equal(passed.origin + passed.pathname, `https://${PREVIEW}/api/auth/callback`)
+  assert.equal(passed.searchParams.get('code'), 'good')
+  assert.equal(onLive.jar.size, 0)
+  assert.equal(live.redis.data.size, 0)
+
+  // The preview checks it against its own cookie and signs in, under its own data.
+  assert.equal((await onPreview.request(passed.pathname + passed.search)).headers.get('location'), '/?signin=ok')
+  assert.deepEqual(exchanges, [`https://${LIVE}/api/auth/callback`])
+  assert.equal((await onPreview.post('/api/auth/token')).status, 200)
+  assert.ok([...preview.redis.data.keys()].every((k) => k.startsWith('topdoist:preview:')))
+
+  // Another address, or one signed with the wrong secret, isn't passed on.
+  const [nonce, , signature] = state.split('~')
+  for (const forged of [`${nonce}~evil.example~${signature}`, `${nonce}~${PREVIEW}~${'x'.repeat(signature.length)}`]) {
+    const res = await live.browser(`https://${LIVE}`).request(`/api/auth/callback?${new URLSearchParams({ code: 'good', state: forged })}`)
+    assert.equal(res.headers.get('location'), '/?signin=expired')
+  }
+
+  // Someone else's browser can't finish a preview sign-in it didn't start.
+  const stranger = preview.browser(`https://${PREVIEW}`)
+  assert.equal((await stranger.request(passed.pathname + passed.search)).headers.get('location'), '/?signin=expired')
 })
