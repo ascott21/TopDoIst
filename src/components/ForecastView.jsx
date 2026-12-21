@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
-import { hitDays, lookupTask, searchTasks, sessionBar, sessionPart } from '../lib/forecast/lookup'
+import { hitDays, lookupFamily, searchTasks, sessionBar, sessionPart } from '../lib/forecast/lookup'
 import { formatMinutes, formatTaskDuration } from '../lib/duration'
 import { taskUrl, formatDue, formatProjectMeta, isOverdue } from '../lib/taskDisplay'
 import CompleteCheckbox from './CompleteCheckbox'
@@ -251,9 +251,12 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
           <SessionMarker item={item} session={session} label={words ?? 'whole task'} />
           {words && <span className="fc-part-words">{words}</span>}
           {item.isAsap && !item.rolledOver ? (
-            <span className="fc-tag fc-tag-red">overdue · {formatDue(item.task.due)}</span>
+            <span className="fc-tag fc-tag-red">overdue · {formatDue(item.due)}</span>
           ) : (
-            <span>due {dueLabel(item, todayKey)}</span>
+            <span>
+              due {dueLabel(item, todayKey)}
+              {item.dueFrom && ' (parent)'}
+            </span>
           )}
           <span>
             {formatHours(item.taskHours)} total{item.usedDefault ? ' (default)' : ''}
@@ -273,7 +276,7 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
   )
 }
 
-function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete, isRowOpen, onToggleRow, selectedTaskId }) {
+function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete, isRowOpen, onToggleRow, hitTaskIds }) {
   const events = day.events.filter((e) => !e.allDay || e.busy || e.reason !== 'free')
   return (
     <div className="fc-detail">
@@ -303,7 +306,7 @@ function DayDetail({ day, todayKey, openInDesktopApp, completingIds, onComplete,
               todayKey={todayKey}
               open={isRowOpen(day.key, item)}
               onToggle={() => onToggleRow(day.key, item)}
-              isHit={item.task.id === selectedTaskId}
+              isHit={hitTaskIds.has(item.task.id)}
               openInDesktopApp={openInDesktopApp}
               completingIds={completingIds}
               onComplete={onComplete}
@@ -393,15 +396,24 @@ function shortRange(a, b) {
     : `${SHORT_DATE.format(da)} – ${SHORT_DATE.format(db)}`
 }
 
-// The short answer shown beside each suggestion.
-function searchHint(task, result, forecast) {
+// The short answer shown beside each suggestion: for a parent, every day it
+// or a subtask is planned on.
+function searchHint(task, family, forecast) {
+  const result = family.own
+  const planned = [...hitDays(family).keys()]
+  if (family.subtasks.length && planned.length) {
+    const later = [result, ...family.subtasks.map((s) => s.result)].some((r) => r.laterHours > 0)
+    const range = shortRange(planned[0], planned[planned.length - 1]) + (later ? ' +' : '')
+    if (isOverdue(task.due)) return { text: `overdue · ${range}`, tone: 'red' }
+    return { text: task.due?.is_recurring ? `repeats · ${range}` : range, tone: 'blue' }
+  }
   switch (result.status) {
     case 'planned': {
       const { sessions, laterHours, first } = result
       if (!sessions.length) return { text: `after ${SHORT_DATE.format(keyToDate(forecast.horizonEndKey))}` }
       const range = shortRange(sessions[0].key, sessions[sessions.length - 1].key) + (laterHours > 0 ? ' +' : '')
       if (first.isAsap && !first.rolledOver) return { text: `overdue · ${range}`, tone: 'red' }
-      if (task.due?.is_recurring) return { text: `repeats · ${range}`, tone: 'blue' }
+      if (first.due.is_recurring) return { text: `repeats · ${range}`, tone: 'blue' }
       return { text: range, tone: 'blue' }
     }
     case 'held':
@@ -409,7 +421,7 @@ function searchHint(task, result, forecast) {
     case 'undated':
       return { text: 'no due date' }
     case 'viaSubtasks':
-      return { text: 'via subtasks' }
+      return { text: 'subtasks not planned' }
     case 'none':
       return { text: 'nothing planned' }
     default:
@@ -417,24 +429,68 @@ function searchHint(task, result, forecast) {
   }
 }
 
-function dueText(task, todayKey) {
-  if (!task.due?.date) return null
-  const key = task.due.date.slice(0, 10)
+function dueText(due, todayKey) {
+  if (!due?.date) return null
+  const key = due.date.slice(0, 10)
   const day = key === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(key))
-  const time = task.due.date.length > 10 ? ` at ${TIME_FORMAT.format(new Date(task.due.date))}` : ''
-  return isOverdue(task.due) ? { text: `overdue · ${day}${time}`, overdue: true } : { text: `due ${day}${time}` }
+  const time = due.date.length > 10 ? ` at ${TIME_FORMAT.format(new Date(due.date))}` : ''
+  return isOverdue(due) ? { text: `overdue · ${day}${time}`, overdue: true } : { text: `due ${day}${time}` }
+}
+
+// The sessions of one task, as a list.
+function SessionList({ result, forecast, settings, todayKey }) {
+  return (
+    <ul className="fc-sessions">
+      {result.sessions.map((s) => (
+        <li key={s.key}>
+          <span className="fc-session-day">{dayLabel(s.key, todayKey)}</span>
+          <strong>{formatHours(s.hours)}</strong>
+        </li>
+      ))}
+      {result.laterHours > 0 && (
+        <li className="fc-session-later">
+          <span className="fc-session-day">After {SHORT_DATE.format(keyToDate(forecast.horizonEndKey))}</span>
+          <strong>{formatHours(result.laterHours)}</strong> · past the {settings.horizonWeeks}-week forecast
+        </li>
+      )}
+    </ul>
+  )
+}
+
+const hasSessions = (result) => result.status === 'planned' && (result.sessions.length > 0 || result.laterHours > 0)
+
+// Why a subtask in a parent's result has no sessions, in a few words.
+function subtaskReason(result, settings) {
+  switch (result.status) {
+    case 'held':
+      return 'on hold'
+    case 'undated':
+      return 'no due date'
+    case 'viaSubtasks':
+      return null // its own subtasks follow
+    case 'notAssigned':
+      return 'assigned to someone else'
+    case 'notInProjects':
+      return 'not in the Forecast'
+    default:
+      return `nothing in the next ${settings.horizonWeeks} weeks`
+  }
 }
 
 // What the search found: the task, a line like the rest of the app (project,
 // duration, due date, status), and when its work sessions are — or why the
-// forecast doesn't have it.
-function SearchResult({ task, result, forecast, settings, projectsById, sectionsById, todayKey, openInDesktopApp, onOpenSettings }) {
+// forecast doesn't have it. A parent also lists its open subtasks the same
+// way; its own sessions show only when it has time beyond theirs.
+function SearchResult({ task, family, forecast, settings, projectsById, sectionsById, todayKey, openInDesktopApp, onOpenSettings }) {
   const own = formatTaskDuration(task)
   const duration = own ?? (settings.defaultDurationMinutes > 0 ? `${formatMinutes(settings.defaultDurationMinutes)} (default)` : null)
-  const due = dueText(task, todayKey)
+  const result = family.own
+  const { subtasks } = family
+  const inherited = forecast.inheritedDue.get(task.id)
+  const due = dueText(inherited?.due ?? task.due, todayKey)
   const first = result.first
   const tags = []
-  if (task.due?.is_recurring) tags.push('repeats')
+  if ((inherited?.due ?? task.due)?.is_recurring) tags.push('repeats')
   if (first?.held) tags.push('on hold')
   if (first?.startsEarly) tags.push('starts early')
   if (first?.preds.length) {
@@ -459,7 +515,7 @@ function SearchResult({ task, result, forecast, settings, projectsById, sections
       reason = "Not planned: it has no due date, so the Forecast doesn't count it."
       break
     case 'viaSubtasks':
-      reason = 'Planned through its subtasks: its own estimate is all in them.'
+      if (!subtasks.length) reason = 'Its subtasks cover all of its time.'
       break
     case 'notAssigned':
       reason = "Not in the Forecast: it's assigned to someone else."
@@ -473,7 +529,7 @@ function SearchResult({ task, result, forecast, settings, projectsById, sections
   }
 
   return (
-    <section className={`fc-result${result.status === 'planned' ? ' is-planned' : ''}`} aria-live="polite">
+    <section className={`fc-result${[result, ...subtasks.map((s) => s.result)].some(hasSessions) ? ' is-planned' : ''}`} aria-live="polite">
       <TaskLink task={task} openInDesktopApp={openInDesktopApp} className="fc-result-title" />
       <div className="fc-result-sub">
         <PriorityDot priority={task.priority} />
@@ -487,34 +543,49 @@ function SearchResult({ task, result, forecast, settings, projectsById, sections
             {duration}
           </span>
         )}
-        {due && <span className={due.overdue ? 'fc-result-overdue' : undefined}>{due.text}</span>}
+        {due && (
+          <span
+            className={due.overdue ? 'fc-result-overdue' : undefined}
+            title={inherited ? `From its parent, ${inherited.from.content}` : undefined}
+          >
+            {due.text}
+            {inherited && ' (parent)'}
+          </span>
+        )}
         {tags.map((t) => (
           <span key={t} className="fc-tag">
             {t}
           </span>
         ))}
       </div>
-      {result.status === 'planned' && (result.sessions.length > 0 || result.laterHours > 0) && (
-        <ul className="fc-sessions">
-          {result.sessions.map((s) => (
-            <li key={s.key}>
-              <span className="fc-session-day">{dayLabel(s.key, todayKey)}</span>
-              <strong>{formatHours(s.hours)}</strong>
-            </li>
-          ))}
-          {result.laterHours > 0 && (
-            <li className="fc-session-later">
-              <span className="fc-session-day">After {SHORT_DATE.format(keyToDate(forecast.horizonEndKey))}</span>
-              <strong>{formatHours(result.laterHours)}</strong> · past the {settings.horizonWeeks}-week forecast
-            </li>
-          )}
-        </ul>
+      {hasSessions(result) && (
+        <>
+          {subtasks.length > 0 && <h3 className="fc-result-heading">The task itself</h3>}
+          <SessionList result={result} forecast={forecast} settings={settings} todayKey={todayKey} />
+        </>
       )}
       {reason && <p className="fc-result-reason">{reason}</p>}
       {action && (
         <button type="button" className="link-button fc-result-action" onClick={onOpenSettings}>
           {action}
         </button>
+      )}
+      {subtasks.length > 0 && (
+        <>
+          <h3 className="fc-result-heading">Subtasks</h3>
+          <ul className="fc-subtasks">
+            {subtasks.map(({ task: sub, depth, result: r }) => {
+              const why = hasSessions(r) ? null : subtaskReason(r, settings)
+              return (
+                <li key={sub.id} style={depth ? { marginLeft: `${Math.min(depth, 3) * 1.1}rem` } : undefined}>
+                  <TaskLink task={sub} openInDesktopApp={openInDesktopApp} className="fc-subtask-title" />
+                  {why && <span className="fc-tag">{why}</span>}
+                  {hasSessions(r) && <SessionList result={r} forecast={forecast} settings={settings} todayKey={todayKey} />}
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
     </section>
   )
@@ -598,7 +669,7 @@ export function ForecastSearch({ tasks, projectsById, forecast, selectedTask, on
       {showList && (
         <ul className="fc-sugs" id={listId} role="listbox" aria-label="Matching tasks">
           {matches.map((task, i) => {
-            const hint = searchHint(task, lookupTask(task, forecast), forecast)
+            const hint = searchHint(task, lookupFamily(task, forecast, tasks), forecast)
             return (
               <li
                 key={task.id}
@@ -656,8 +727,16 @@ export default function ForecastView({
   onSelectTask,
 }) {
   const selectedTask = selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null
-  const result = useMemo(() => (selectedTask ? lookupTask(selectedTask, forecast) : null), [selectedTask, forecast])
-  const hits = useMemo(() => hitDays(result), [result])
+  // The task searched for, and its open subtasks with it.
+  const family = useMemo(
+    () => (selectedTask ? lookupFamily(selectedTask, forecast, tasks) : null),
+    [selectedTask, forecast, tasks],
+  )
+  const hits = useMemo(() => hitDays(family), [family])
+  const hitTaskIds = useMemo(
+    () => new Set(family ? [selectedTaskId, ...family.subtasks.map((s) => s.task.id)] : []),
+    [family, selectedTaskId],
+  )
 
   // Arriving with a task already picked (its When? button) opens its days.
   const [expanded, setExpanded] = useState(() => new Set(hits.keys()))
@@ -746,10 +825,10 @@ export default function ForecastView({
 
   return (
     <div className="forecast">
-      {selectedTask && result && (
+      {selectedTask && family && (
         <SearchResult
           task={selectedTask}
-          result={result}
+          family={family}
           forecast={forecast}
           settings={settings}
           projectsById={projectsById}
@@ -902,7 +981,7 @@ export default function ForecastView({
                     onComplete={onComplete}
                     hitHours={hits.get(day.key) ?? 0}
                     dimmed={hits.size > 0 && !hits.has(day.key)}
-                    rowProps={{ isRowOpen, onToggleRow, selectedTaskId }}
+                    rowProps={{ isRowOpen, onToggleRow, hitTaskIds }}
                   />
                 ))}
               </ul>

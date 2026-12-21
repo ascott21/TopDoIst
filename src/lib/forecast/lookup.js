@@ -1,6 +1,8 @@
 // Finding a task in the forecast — "when does it think I'll work on X?" —
 // and describing a day's piece of a task that's split over several days.
 
+import { openSubtasks } from './subtasks.js'
+
 const EPS = 0.004
 
 // Tasks whose title or project name holds every word of the query (in any
@@ -29,7 +31,7 @@ export function searchTasks(tasks, query, projectsById = {}, limit = 6) {
 //                  tasks only — later repeats aren't left-over work)
 //   held         — on hold, and on-hold tasks aren't counted
 //   undated      — no due date
-//   viaSubtasks  — its own estimate is all in its subtasks
+//   viaSubtasks  — its subtasks cover all of its time
 //   notAssigned  — in a forecast project, but left out by the assignment filter
 //   notInProjects
 //   none         — in scope with a due date, but nothing to plan in the window
@@ -46,7 +48,7 @@ export function lookupTask(task, forecast) {
           entry.hours += s.hours
           entry.items.push(it)
           byKey.set(s.key, entry)
-        } else if (it.occurrence === 0 || !task.due?.is_recurring) {
+        } else if (it.occurrence === 0 || !items[0].due.is_recurring) {
           laterHours += s.hours
         }
       }
@@ -54,7 +56,7 @@ export function lookupTask(task, forecast) {
     const sessions = [...byKey.values()].filter((s) => s.hours > EPS).sort((a, b) => (a.key < b.key ? -1 : 1))
     // Past the horizon, a repeat's later occurrences don't count as left
     // over — unless there's nothing inside it at all.
-    if (task.due?.is_recurring && sessions.length) laterHours = 0
+    if (items[0].due.is_recurring && sessions.length) laterHours = 0
     return { status: 'planned', items, first: items[0], sessions, laterHours: laterHours > EPS ? laterHours : 0 }
   }
   const has = (list) => list.some((t) => t.id === id)
@@ -67,12 +69,30 @@ export function lookupTask(task, forecast) {
   return { status: 'none' }
 }
 
-// dayKey -> hours of the task planned that day, inside the horizon.
-export function hitDays(result) {
+// A task together with its open subtasks, at every level:
+//   own      — the task's own lookup (planned only when it has time beyond
+//              its subtasks)
+//   subtasks — [{ task, depth, result }]; empty when the task's project
+//              isn't in the forecast, as theirs isn't either
+export function lookupFamily(task, forecast, tasks) {
+  const own = lookupTask(task, forecast)
+  if (own.status === 'notInProjects') return { own, subtasks: [] }
+  return {
+    own,
+    subtasks: openSubtasks(task.id, tasks).map((s) => ({ ...s, result: lookupTask(s.task, forecast) })),
+  }
+}
+
+// dayKey -> hours planned that day for the task and its subtasks, inside
+// the horizon, in day order.
+export function hitDays(family) {
   const out = new Map()
-  if (result?.status !== 'planned') return out
-  for (const s of result.sessions) out.set(s.key, s.hours)
-  return out
+  if (!family) return out
+  for (const r of [family.own, ...family.subtasks.map((s) => s.result)]) {
+    if (r.status !== 'planned') continue
+    for (const s of r.sessions) out.set(s.key, (out.get(s.key) ?? 0) + s.hours)
+  }
+  return new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 
 // Which of its item's sessions a day's piece is: { index, count, next }.
