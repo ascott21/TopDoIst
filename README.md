@@ -682,9 +682,14 @@ Forecast's calendar. Sign-in needs:
 If something's missing, signing in says which. Changes to these only apply
 to deployments made afterwards.
 
-Preview deployments share the database but keep their own data. Sign-in works
-on one only if its branch address (`…-git-<branch>-….vercel.app`) is one of
-the Todoist app's redirect URLs.
+Preview deployments share the database but keep their own data. Signing in on
+a preview goes by way of the live site: Todoist sends you back to the live
+site's callback (the one registered redirect URL), which passes you straight
+on to the preview you started from. It passes you on only when the preview's
+address carries a signature made with `TODOIST_CLIENT_SECRET`, so previews
+need the same Todoist app variables as the live site, and the live site can't
+be used to send people anywhere else. Open a preview at its branch address
+(`…-git-<branch>-….vercel.app`); sign-in moves you there if you're not.
 
 ## Branding
 

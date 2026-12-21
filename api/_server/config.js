@@ -33,6 +33,11 @@ export function loadConfig(env = process.env) {
       (env.VERCEL_ENV === 'production' && env.VERCEL_PROJECT_PRODUCTION_URL) ||
       (env.VERCEL_ENV === 'preview' && env.VERCEL_BRANCH_URL) ||
       '',
+    // On a preview, Todoist sends you back by way of the live site, which
+    // passes you on to the preview. So only the live site's callback has to
+    // be registered with Todoist, not every branch's.
+    returnHost:
+      (env.VERCEL_ENV === 'preview' && env.VERCEL_BRANCH_URL && env.VERCEL_PROJECT_PRODUCTION_URL) || '',
   }
   const problems = []
   if (!config.clientId) problems.push('TODOIST_CLIENT_ID')

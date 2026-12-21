@@ -26,11 +26,11 @@ const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-// 0.75 -> "45m", 2.25 -> "2.3h"
+// 0.75 -> "45m", 1 -> "1h", 2.25 -> "2h 15m", to the nearest minute. Rounded
+// before choosing the format, so 59.7 minutes reads "1h", not "60m".
 export function formatHours(h) {
   if (!(h > 0.004)) return '0h'
-  if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`
-  return `${Math.round(h * 10) / 10}h`
+  return formatMinutes(Math.max(1, Math.round(h * 60)))
 }
 
 function dayLabel(key, todayKey) {
@@ -51,7 +51,7 @@ function dueLabel(item, todayKey) {
   return item.due.date.length > 10 ? `${day} at ${TIME_FORMAT.format(new Date(item.due.date))}` : day
 }
 
-// Free time can go negative (overbooked): "−1.5h".
+// Free time can go negative (overbooked): "−1h 30m".
 function formatSignedHours(h) {
   return h < -0.004 ? `−${formatHours(-h)}` : formatHours(h)
 }
