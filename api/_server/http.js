@@ -55,6 +55,10 @@ export function json(status, body, cookies = []) {
   return new Response(JSON.stringify(body), { status, headers })
 }
 
+export function plainText(status, text, contentType = 'text/plain; charset=utf-8') {
+  return new Response(text, { status, headers: { 'Content-Type': contentType } })
+}
+
 export function redirect(location, cookies = []) {
   const headers = new Headers({ Location: location })
   for (const c of cookies) headers.append('Set-Cookie', c)

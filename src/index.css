@@ -1238,12 +1238,6 @@ select {
   margin-bottom: 1rem;
 }
 
-.fc-week-total {
-  text-transform: none;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-
 .fc-week-head {
   font-size: 0.8rem;
   color: var(--text-muted);

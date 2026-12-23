@@ -3,6 +3,7 @@ import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
 import { hitDays, lookupFamily, searchTasks, sessionBar, sessionPart } from '../lib/forecast/lookup'
 import { formatMinutes, formatTaskDuration } from '../lib/duration'
 import { taskUrl, formatDue, formatProjectMeta, isOverdue } from '../lib/taskDisplay'
+import { readList, writeJson } from '../lib/storage'
 import CompleteCheckbox from './CompleteCheckbox'
 import PriorityDot from './PriorityDot'
 import SectionToggle from './SectionToggle'
@@ -12,15 +13,6 @@ import SectionToggle from './SectionToggle'
 // this browser like the Tasks view's sections.
 const COLLAPSED_KEY = 'topdoist:forecastCollapsed'
 
-function loadCollapsed() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY))
-    return new Set(Array.isArray(raw) ? raw : [])
-  } catch {
-    return new Set()
-  }
-}
-
 const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
@@ -28,7 +20,7 @@ const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute
 
 // 0.75 -> "45m", 1 -> "1h", 2.25 -> "2h 15m", to the nearest minute. Rounded
 // before choosing the format, so 59.7 minutes reads "1h", not "60m".
-export function formatHours(h) {
+function formatHours(h) {
   if (!(h > 0.004)) return '0h'
   return formatMinutes(Math.max(1, Math.round(h * 60)))
 }
@@ -36,7 +28,7 @@ export function formatHours(h) {
 // For the overview (summary cards, week and day rows, crunches): to the
 // nearest 10 minutes, so it isn't full of odd minutes. A day's drop-down,
 // search results and hover tips stay exact. A few minutes reads "<10m", not "0h".
-export function formatRoundedHours(h) {
+function formatRoundedHours(h) {
   if (!(h > 0.004)) return '0h'
   const tens = Math.round((h * 60) / 10)
   return tens === 0 ? '<10m' : formatMinutes(tens * 10)
@@ -157,8 +149,6 @@ function startsEarlyWords(item) {
   return `start early · no work time ${rangeLabel(opensKey, byKey)}`
 }
 
-// One task in a day's list: just its name until opened (the space right of
-// the title, a button at least 44px wide, toggles the details).
 // Before a task's name in a day's list, its shape says when it's due and
 // its color says its priority (Todoist's p1 red, p2 orange, p3 blue, p4
 // gray). A ringed dot: this is the day it's due. A small dot (an empty
@@ -216,6 +206,8 @@ function DueMarker({ item, dayKeyOf, todayKey }) {
   )
 }
 
+// One task in a day's list: just its name until opened (the space right of
+// the title, a button at least 44px wide, toggles the details).
 function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, isHit, openInDesktopApp, completingIds, onComplete }) {
   const words = partWords(item, session, todayKey)
   const detailsId = `fc-alloc-${item.id}-${session}`
@@ -740,7 +732,7 @@ export default function ForecastView({
 
   // Arriving with a task already picked (its When? button) opens its days.
   const [expanded, setExpanded] = useState(() => new Set(hits.keys()))
-  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [collapsed, setCollapsed] = useState(() => new Set(readList(COLLAPSED_KEY)))
   // While a task is searched for: weeks opened or closed by hand (else the
   // weeks it's planned in are open), and task rows opened or closed by hand
   // (else its own rows are open, the rest closed).
@@ -811,14 +803,10 @@ export default function ForecastView({
   const currentWeekIds = weeks.map(weekId).join(',')
   useEffect(() => {
     const keep = new Set(currentWeekIds.split(','))
-    try {
-      localStorage.setItem(
-        COLLAPSED_KEY,
-        JSON.stringify([...collapsed].filter((id) => !id.startsWith('week:') || keep.has(id))),
-      )
-    } catch {
-      // ignore storage failures
-    }
+    writeJson(
+      COLLAPSED_KEY,
+      [...collapsed].filter((id) => !id.startsWith('week:') || keep.has(id)),
+    )
   }, [collapsed, currentWeekIds])
   // Day indexes (0 = today) can run past the horizon for crunch ranges.
   const idxKey = (i) => days[i]?.key ?? dayKey(addDays(keyToDate(todayKey), i))

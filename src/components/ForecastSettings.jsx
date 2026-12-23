@@ -4,6 +4,7 @@ import ProjectFilter from './ProjectFilter'
 import { DEFAULT_FORECAST_SETTINGS, WEEKDAY_LABELS, forecastSelection } from '../lib/forecast/settings'
 import { formatMinutes } from '../lib/duration'
 import { asList } from '../lib/projectSelection'
+import { readList, writeJson } from '../lib/storage'
 
 const COLLAPSED_KEY = 'topdoist:forecastSettingsCollapsed'
 // Monday first, the way a work week reads.
@@ -13,15 +14,6 @@ const BALANCE_OPTIONS = [
   { value: 'percent', label: '% of each day' },
   { value: 'free', label: 'Most free time' },
 ]
-
-function loadCollapsed() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY))
-    return Array.isArray(raw) ? raw : []
-  } catch {
-    return []
-  }
-}
 
 function Section({ id, title, action, collapsed, onToggle, children }) {
   const expanded = !collapsed.includes(id)
@@ -123,14 +115,8 @@ function CalendarUrlField({ value, onSave }) {
 }
 
 export default function ForecastSettings({ open, onClose, settings, onChange, projects, syncStatus }) {
-  const [collapsed, setCollapsed] = useState(loadCollapsed)
-  useEffect(() => {
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed))
-    } catch {
-      // ignore storage failures
-    }
-  }, [collapsed])
+  const [collapsed, setCollapsed] = useState(() => readList(COLLAPSED_KEY))
+  useEffect(() => writeJson(COLLAPSED_KEY, collapsed), [collapsed])
   useEffect(() => {
     if (!open) return
     const onKey = (e) => e.key === 'Escape' && onClose()

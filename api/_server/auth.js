@@ -31,8 +31,6 @@ const authKey = (store, userId) => store.key(`user:${userId}:auth`)
 const sessionsKey = (store, userId) => store.key(`user:${userId}:sessions`)
 const sessionKey = (store, id) => store.key(`session:${id}`)
 
-const DELETE_IF_MINE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
-
 function publicOrigin(request, config) {
   return config.publicHost ? `https://${config.publicHost}` : new URL(request.url).origin
 }
@@ -122,6 +120,9 @@ export async function callback(request, deps) {
       ['SET', sessionKey(store, id), user.id, 'EX', SESSION_SECONDS],
       ['ZADD', sessionsKey(store, user.id), expires, id],
     ])
+    await endReplacedSession(store, request, deps.now()).catch((err) =>
+      console.error("Couldn't end the previous session:", err?.message),
+    )
     return done('ok', [cookie(SESSION_COOKIE, session, SESSION_SECONDS)])
   } catch (err) {
     console.error('Sign-in failed:', err?.message)
@@ -164,21 +165,32 @@ export async function logout(request, deps) {
   if (!isOwnPost(request)) return json(403, { error: 'forbidden' })
   const clear = [cookie(SESSION_COOKIE, '', 0)]
   if (deps.config.problems.length) return json(200, { ok: true }, clear)
-  const { store } = deps
   const session = await findSession(request, deps)
-  if (session) {
-    const [, , , remaining] = await store.runTogether([
-      ['DEL', sessionKey(store, session.id)],
-      ['ZREM', sessionsKey(store, session.userId), session.id],
-      ['ZREMRANGEBYSCORE', sessionsKey(store, session.userId), '-inf', deps.now()],
-      ['ZCARD', sessionsKey(store, session.userId)],
-    ])
-    // A TRMNL key keeps the access alive, so the screen keeps working.
-    if (remaining === 0 && !(await hasTrmnlKey(store, session.userId))) {
-      await store.run('DEL', authKey(store, session.userId))
-    }
-  }
+  if (session) await endSession(deps.store, session, deps.now())
   return json(200, { ok: true }, clear)
+}
+
+// Ending the last session also deletes the stored Todoist access, unless a
+// TRMNL key is using it, so the screen keeps working.
+async function endSession(store, { id, userId }, now) {
+  const [, , , remaining] = await store.runTogether([
+    ['DEL', sessionKey(store, id)],
+    ['ZREM', sessionsKey(store, userId), id],
+    ['ZREMRANGEBYSCORE', sessionsKey(store, userId), '-inf', now],
+    ['ZCARD', sessionsKey(store, userId)],
+  ])
+  if (remaining === 0 && !(await hasTrmnlKey(store, userId))) await store.run('DEL', authKey(store, userId))
+}
+
+// Signing in again replaces this browser's cookie. The session it named would
+// otherwise count as another device for months, and keep the stored access
+// alive after signing out everywhere.
+async function endReplacedSession(store, request, now) {
+  const value = readCookie(request, SESSION_COOKIE)
+  if (!value) return
+  const id = sha256(value)
+  const userId = await store.run('GET', sessionKey(store, id))
+  if (userId) await endSession(store, { id, userId: String(userId) }, now)
 }
 
 // Who's asking, or null. Also null once their email comes off ALLOWED_EMAILS.
@@ -247,7 +259,7 @@ async function withLock(store, userId, work) {
   try {
     return await work()
   } finally {
-    await store.run('EVAL', DELETE_IF_MINE, 1, key, mine).catch(() => {})
+    await store.deleteIfSame(key, mine).catch(() => {})
   }
 }
 
@@ -298,6 +310,7 @@ async function fetchUser({ fetch }, accessToken) {
 const isAllowed = (config, email) => config.allowedEmails.includes(String(email).toLowerCase())
 
 function sameText(a, b) {
-  if (!a || !b || a.length !== b.length) return false
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  if (!a || !b) return false
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
 }

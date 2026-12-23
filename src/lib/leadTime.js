@@ -115,8 +115,3 @@ export function leadInfo(task, leadTimes, now = new Date(), holdLabels = DEFAULT
 
   return { ...base, activeLabel, opensAt: earliest, isAvailable: now >= earliest }
 }
-
-export function formatLeadTime({ amount, unit }) {
-  const singular = unit === 'hours' ? 'hour' : 'day'
-  return `${amount} ${amount === 1 ? singular : `${singular}s`}`
-}

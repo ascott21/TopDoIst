@@ -1,4 +1,5 @@
 // Stand-ins for Todoist and the database, for tests. Not used by the app.
+import { DELETE_IF_SAME, HSET_IF_VERSION, SET_IF_SAME } from './store.js'
 
 const ok = (body, status = 200) => Response.json(body, { status })
 
@@ -42,16 +43,31 @@ export function fakeRedis() {
       return entries.length
     },
     ZCARD: (k) => Object.keys(data.get(k) ?? {}).length,
-    EVAL: (_script, _n, k, mine) => (data.get(k) === mine ? commands.DEL(k) : 0),
+    EVAL: (script, _n, ...args) => scripts[script](...args),
+  }
+  const scripts = {
+    [DELETE_IF_SAME]: (k, was) => (data.get(k) === was ? commands.DEL(k) : 0),
+    [SET_IF_SAME]: (k, was, next) => (data.get(k) === was ? (commands.SET(k, next), 1) : 0),
+    [HSET_IF_VERSION]: (k, version, ...pairs) => {
+      if ((commands.HGET(k, 'version') ?? '0') !== version) return null
+      commands.HSET(k, ...pairs)
+      commands.HINCRBY(k, 'version', 1)
+      return commands.HGETALL(k)
+    },
   }
   const run = ([name, ...args]) => ({ result: commands[name](...args) })
   return {
     data,
     down: false,
+    // Set to run something right after a command, as if another device got in
+    // before our next one.
+    afterCommand: null,
     async handle(url, init) {
       if (this.down) return ok({ error: 'down' }, 500)
       const body = JSON.parse(init.body)
-      return ok(url.pathname.endsWith('/multi-exec') ? body.map(run) : run(body))
+      const answer = url.pathname.endsWith('/multi-exec') ? body.map(run) : run(body)
+      await this.afterCommand?.(body)
+      return ok(answer)
     },
   }
 }

@@ -8,6 +8,7 @@
 // groups sync between devices, while which one is showing belongs to the
 // device.
 import { normalizeSelection } from './projectSelection.js'
+import { readJson, readText, writeJson, writeText } from './storage.js'
 
 const GROUPS_KEY = 'topdoist:projectGroups'
 const ACTIVE_KEY = 'topdoist:activeProjectView'
@@ -34,44 +35,30 @@ export function normalizeProjectGroups(raw) {
 }
 
 export function loadProjectGroups() {
-  return normalizeProjectGroups(read(GROUPS_KEY))
+  return normalizeProjectGroups(readJson(GROUPS_KEY))
 }
 
 export function saveProjectGroups(groups) {
-  write(GROUPS_KEY, groups)
+  writeJson(GROUPS_KEY, groups)
 }
 
 // The showing group's id, or null when there isn't one (or it's gone).
 export function loadActiveGroupId(groups) {
-  let id = null
-  try {
-    id = localStorage.getItem(ACTIVE_KEY)
-  } catch {
-    // ignore storage failures
-  }
+  const id = readText(ACTIVE_KEY)
   return groups.some((g) => g.id === id) ? id : null
 }
 
 export function saveActiveGroupId(id) {
-  try {
-    if (id === null) localStorage.removeItem(ACTIVE_KEY)
-    else localStorage.setItem(ACTIVE_KEY, id)
-  } catch {
-    // ignore storage failures
-  }
+  writeText(ACTIVE_KEY, id)
 }
 
 export function loadCustomSelection() {
-  return normalizeSelection(read(CUSTOM_KEY) ?? read(LEGACY_CUSTOM_KEY))
+  return normalizeSelection(readJson(CUSTOM_KEY) ?? readJson(LEGACY_CUSTOM_KEY))
 }
 
 export function saveCustomSelection(selection) {
-  write(CUSTOM_KEY, selection)
-  try {
-    localStorage.removeItem(LEGACY_CUSTOM_KEY)
-  } catch {
-    // ignore storage failures
-  }
+  writeJson(CUSTOM_KEY, selection)
+  writeText(LEGACY_CUSTOM_KEY, null)
 }
 
 export function createProjectGroup(name) {
@@ -84,22 +71,4 @@ export function createProjectGroup(name) {
 
 export function groupDisplayName(group) {
   return group.name.trim() || 'Untitled'
-}
-
-function read(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key))
-  } catch {
-    return null
-  }
-}
-
-// null removes the key.
-function write(key, value) {
-  try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // ignore storage failures
-  }
 }

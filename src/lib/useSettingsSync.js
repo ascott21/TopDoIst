@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { postToServer, SignedOutError } from '../api/session'
 import { createSettingsSync } from './settingsSync'
+import { readJson, writeJson } from './storage'
 import { encodeAll } from './syncedSettings'
 
 const MEMORY_KEY = 'topdoist:sync'
@@ -9,31 +10,9 @@ const SEND_DELAY_MS = 800
 const BUSY_RETRY_MS = 1500
 const CHECK_INTERVAL_MS = 60 * 1000
 
-function loadMemory() {
-  try {
-    return JSON.parse(localStorage.getItem(MEMORY_KEY))
-  } catch {
-    return null
-  }
-}
-
-function saveMemory(memory) {
-  try {
-    localStorage.setItem(MEMORY_KEY, JSON.stringify(memory))
-  } catch {
-    // ignore storage failures
-  }
-}
-
 // After signing out, settings here can change without being tracked, so the
 // next sign-in starts with a fresh comparison.
-export function forgetSync() {
-  try {
-    localStorage.removeItem(MEMORY_KEY)
-  } catch {
-    // ignore storage failures
-  }
-}
+export const forgetSync = () => writeJson(MEMORY_KEY, null)
 
 // Syncs `values` while there's a `userId` (signed in). `values` must keep its
 // identity until a setting changes. Returns { status, lastSyncedAt, choose }.
@@ -52,8 +31,8 @@ export function useSettingsSync({ userId, values, onApply, isBusy, onSignedOut }
     const engine = createSettingsSync({
       userId,
       local: encodeAll(latest.current.values),
-      load: loadMemory,
-      save: saveMemory,
+      load: () => readJson(MEMORY_KEY),
+      save: (memory) => writeJson(MEMORY_KEY, memory),
       send: (body, options) => postToServer('/api/settings', body, options),
       apply: (changes) => latest.current.onApply(changes),
       isBusy: () => latest.current.isBusy(),

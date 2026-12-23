@@ -1,16 +1,14 @@
 // Fetches a calendar's private iCal (.ics) feed on the browser's behalf.
 //
 // Calendar providers don't send CORS headers on their iCal feeds, so the
-// browser can't read one directly — this is the only part of TopDoist that
-// needs a server. It's deliberately narrow: it only fetches from known
-// calendar hosts (so it can't be used as an open proxy), only over HTTPS,
-// never caches, and never logs the URL (a private iCal address is a secret:
+// browser can't read one directly. It's deliberately narrow: it only fetches
+// from known calendar hosts (so it can't be used as an open proxy), only over
+// HTTPS, never caches, and never logs the URL (a private iCal address is a secret:
 // anyone holding it can read the calendar). The URL arrives in a POST body
 // rather than a query string for the same reason — query strings end up in
 // request logs.
 //
-// Shared by the Vercel function (api/ical.js) and the dev server middleware
-// (vite.config.js), so `npm run dev` behaves the same as production.
+// Who may use it is decided in _server/calendar.js.
 
 const ALLOWED_HOSTS = [
   /^calendar\.google\.com$/,
@@ -41,7 +39,7 @@ function checkUrl(raw) {
 }
 
 // Returns { status, body, contentType }.
-export async function proxyIcal(rawUrl) {
+export async function proxyIcal(rawUrl, fetch = globalThis.fetch) {
   if (!rawUrl) return { status: 400, body: 'Missing calendar URL.' }
   let { url, error } = checkUrl(rawUrl)
   if (error) return { status: 400, body: error }
@@ -71,8 +69,8 @@ export async function proxyIcal(rawUrl) {
     }
     if (!res.ok) return { status: 502, body: `The calendar returned an error (${res.status}).` }
 
-    const text = await res.text()
-    if (text.length > MAX_BYTES) return { status: 502, body: 'That calendar feed is too large.' }
+    const text = await readUpTo(res, MAX_BYTES)
+    if (text === null) return { status: 502, body: 'That calendar feed is too large.' }
     if (!text.includes('BEGIN:VCALENDAR')) {
       return { status: 502, body: "That address didn't return an iCal feed. Make sure it's the secret address in iCal format." }
     }
@@ -85,14 +83,20 @@ export async function proxyIcal(rawUrl) {
   }
 }
 
-// Pulls { url } out of a request body that may arrive pre-parsed (Vercel),
-// as a string, or as a Buffer.
-export function urlFromBody(body) {
-  if (!body) return null
-  if (typeof body === 'object' && !Buffer.isBuffer(body)) return body.url ?? null
-  try {
-    return JSON.parse(Buffer.isBuffer(body) ? body.toString('utf8') : body).url ?? null
-  } catch {
+// The body as text, or null as soon as it passes `maxBytes`, without
+// downloading the rest.
+async function readUpTo(res, maxBytes) {
+  if (Number(res.headers.get('content-length')) > maxBytes) {
+    await res.body?.cancel()
     return null
   }
+  const decoder = new TextDecoder()
+  let size = 0
+  let text = ''
+  for await (const chunk of res.body ?? []) {
+    size += chunk.byteLength
+    if (size > maxBytes) return null // leaving the loop stops the download
+    text += decoder.decode(chunk, { stream: true })
+  }
+  return text + decoder.decode()
 }

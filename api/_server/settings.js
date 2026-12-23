@@ -14,6 +14,7 @@ import { isOwnPost, json } from './http.js'
 
 const VERSION = 'version'
 const MAX_FIELD_LENGTH = 100_000
+const MAX_TRIES = 5
 
 export async function settings(request, deps) {
   if (!isOwnPost(request)) return json(403, { error: 'forbidden' })
@@ -33,18 +34,20 @@ export async function settings(request, deps) {
     return json(200, describe(store, key, await store.run('HGETALL', key)))
   }
 
-  const current = read(store, key, await store.run('HGETALL', key))
-  const writes = []
-  for (const [field, change] of Object.entries(changes)) {
-    if ((current[field]?.changedAt ?? 0) <= change.changedAt) writes.push(field, store.encrypt(change, `${key}:${field}`))
+  // Written only if nothing else was saved since we looked, or an older change
+  // could land on top of a newer one. If something was, look again.
+  for (let tries = 0; tries < MAX_TRIES; tries++) {
+    const flat = await store.run('HGETALL', key)
+    const current = read(store, key, flat)
+    const writes = []
+    for (const [field, change] of Object.entries(changes)) {
+      if ((current[field]?.changedAt ?? 0) <= change.changedAt) writes.push(field, store.encrypt(change, `${key}:${field}`))
+    }
+    if (writes.length === 0) return json(200, describe(store, key, flat))
+    const saved = await store.hsetIfVersion(key, toObject(flat)[VERSION] ?? 0, writes)
+    if (saved) return json(200, describe(store, key, saved))
   }
-  if (writes.length === 0) return json(200, describe(store, key, await store.run('HGETALL', key)))
-  const results = await store.runTogether([
-    ['HSET', key, ...writes],
-    ['HINCRBY', key, VERSION, 1],
-    ['HGETALL', key],
-  ])
-  return json(200, describe(store, key, results[2]))
+  throw new Error('Settings kept changing while being saved')
 }
 
 // The synced settings as stored, for the server's own use (TRMNL). Missing

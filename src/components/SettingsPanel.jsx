@@ -7,19 +7,11 @@ import LeadTimeSettings from './LeadTimeSettings'
 import HoldLabelSettings from './HoldLabelSettings'
 import SectionToggle from './SectionToggle'
 import { ASSIGNMENT_MODE_OPTIONS } from '../lib/assignment'
+import { readList, writeJson } from '../lib/storage'
 
 // Settings sections the user has collapsed. Every section starts open; the
 // choice is remembered in this browser, like the main page's sections.
 const COLLAPSED_KEY = 'topdoist:settingsCollapsed'
-
-function loadCollapsed() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY))
-    return Array.isArray(raw) ? raw : []
-  } catch {
-    return []
-  }
-}
 
 function SettingsSection({ id, title, action, collapsed, onToggle, children }) {
   const expanded = !collapsed.includes(id)
@@ -71,15 +63,9 @@ export default function SettingsPanel({
   hideSubtasks,
   onHideSubtasksChange,
 }) {
-  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [collapsed, setCollapsed] = useState(() => readList(COLLAPSED_KEY))
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed))
-    } catch {
-      // ignore storage failures
-    }
-  }, [collapsed])
+  useEffect(() => writeJson(COLLAPSED_KEY, collapsed), [collapsed])
 
   function toggleSection(id) {
     setCollapsed((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]))

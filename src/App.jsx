@@ -10,29 +10,27 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import {
+  changeTaskLabels,
   clearStoredToken,
   closeTask,
   fetchActiveTasks,
   fetchCommentsForProject,
-  fetchCurrentUser,
+  fetchCurrentUserOnce,
   fetchLabels,
   fetchProjects,
   fetchSections,
   getStoredToken,
   storeToken,
-  updateTaskLabels,
 } from './api/todoist'
 import { cachedSessionAuth, endSession, SIGN_IN_URL, SignedOutError, startSession, takeSignInResult, tokenAuth } from './api/session'
-import { DEFAULT_WEIGHTS, DEFAULT_DEFAULT_DURATION_MINUTES } from './lib/scoring'
+import { DEFAULT_WEIGHTS } from './lib/scoring'
 import { isListCandidate, leadInfoById, orderUpNext, splitByAvailability } from './lib/taskLists'
 import {
   DEFAULT_HOLD_LABELS,
   DEFAULT_LEAD_TIMES,
   normalizeHoldLabels,
-  normalizeLeadTimes,
   withoutHoldLabels,
 } from './lib/leadTime'
-import { DEFAULT_ASSIGNMENT_MODE } from './lib/assignment'
 import { UP_NEXT_LABEL, hasUpNextLabel, withLabelAdded, withLabelRemoved } from './lib/upNextLabel'
 import { placeInUpNextOrder } from './lib/upNextOrder'
 import {
@@ -45,6 +43,9 @@ import {
   saveProjectGroups,
 } from './lib/projectGroups'
 import { selectedIds } from './lib/projectSelection'
+import { createRefreshSchedule } from './lib/refreshSchedule'
+import { readJson, readText, writeJson, writeText } from './lib/storage'
+import { normalizeField } from './lib/syncedSettings'
 import { forgetSync, useSettingsSync } from './lib/useSettingsSync'
 import SignIn from './components/SignIn'
 import SyncChoice from './components/SyncChoice'
@@ -71,8 +72,8 @@ const UP_NEXT_ORDER_KEY = 'topdoist:upnext'
 const ASSIGNMENT_MODE_KEY = 'topdoist:assignmentMode'
 const LEAD_TIMES_KEY = 'topdoist:leadTimes'
 const HOLD_LABELS_KEY = 'topdoist:holdLabels'
-// Label bonuses were replaced by lead times; the old setting is cleared on load.
-const LEGACY_LABEL_BONUSES_KEY = 'topdoist:labelBonuses'
+// Settings for things since removed (label bonuses, focus mode), cleared on load.
+for (const key of ['topdoist:labelBonuses', 'topdoist:focusMode']) writeText(key, null)
 // Which sections are expanded. Up Next and Tasks start open; On hold and
 // Not yet closed.
 const SECTION_OPEN_KEYS = {
@@ -82,8 +83,6 @@ const SECTION_OPEN_KEYS = {
   notYet: 'topdoist:notYetOpen',
 }
 const SECTION_OPEN_DEFAULTS = { upNext: true, ranked: true, onHold: false, notYet: false }
-// Focus mode was removed (the section toggles cover it); its old setting is cleared on load.
-const LEGACY_FOCUS_MODE_KEY = 'topdoist:focusMode'
 const OPEN_IN_DESKTOP_APP_KEY = 'topdoist:openInDesktopApp'
 const HIDE_SUBTASKS_KEY = 'topdoist:hideSubtasks'
 const WEIGHTS_KEY = 'topdoist:weights'
@@ -95,6 +94,7 @@ const WHEN_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month
 // longest look-ahead (it extends past the horizon to cover task windows).
 const CALENDAR_DAYS = 190
 const POLL_INTERVAL_MS = 15000
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 // How often to re-check whether a "Not yet" task has opened, independent of
 // the Todoist poll (which pauses while you're mid-drag or the tab is hidden).
 const CLOCK_TICK_MS = 60000
@@ -154,22 +154,6 @@ function initialAuth() {
   return pasted ? tokenAuth(pasted) : cachedSessionAuth()
 }
 
-function loadUpNextOrder() {
-  try {
-    return JSON.parse(localStorage.getItem(UP_NEXT_ORDER_KEY)) ?? []
-  } catch {
-    return []
-  }
-}
-
-function saveUpNextOrder(ids) {
-  try {
-    localStorage.setItem(UP_NEXT_ORDER_KEY, JSON.stringify(ids))
-  } catch {
-    // ignore storage failures
-  }
-}
-
 // A task's own object never says whether it has comments — the only way
 // to find out is to fetch each project's comments and see which tasks
 // they belong to (a comment can also be posted on the project itself,
@@ -188,92 +172,16 @@ async function fetchTaskIdsWithComments(auth, projectList) {
   return ids
 }
 
-function loadAssignmentMode() {
-  try {
-    return localStorage.getItem(ASSIGNMENT_MODE_KEY) ?? DEFAULT_ASSIGNMENT_MODE
-  } catch {
-    return DEFAULT_ASSIGNMENT_MODE
-  }
-}
-
-function loadLeadTimes() {
-  try {
-    localStorage.removeItem(LEGACY_LABEL_BONUSES_KEY)
-    const raw = localStorage.getItem(LEAD_TIMES_KEY)
-    return raw == null ? { ...DEFAULT_LEAD_TIMES } : normalizeLeadTimes(JSON.parse(raw))
-  } catch {
-    return { ...DEFAULT_LEAD_TIMES }
-  }
-}
-
-// Sort key for "Not yet": soonest opening first.
-function loadHoldLabels() {
-  try {
-    const raw = localStorage.getItem(HOLD_LABELS_KEY)
-    return raw == null ? [...DEFAULT_HOLD_LABELS] : normalizeHoldLabels(JSON.parse(raw))
-  } catch {
-    return [...DEFAULT_HOLD_LABELS]
-  }
-}
+// What this browser saved for a synced setting, checked the same way as when
+// it arrives from another device. Anything missing or damaged falls back to
+// its default.
+const loadSetting = (field, key) => normalizeField(field, readJson(key))
 
 function loadSectionsOpen() {
-  const out = { ...SECTION_OPEN_DEFAULTS }
-  try {
-    for (const [section, key] of Object.entries(SECTION_OPEN_KEYS)) {
-      const raw = localStorage.getItem(key)
-      if (raw !== null) out[section] = raw === 'true'
-    }
-  } catch {
-    // ignore storage failures
-  }
-  return out
-}
-
-// Merged over the defaults so a weight added in a later version still gets
-// a value for anyone with an older saved set.
-function loadWeights() {
-  try {
-    const raw = localStorage.getItem(WEIGHTS_KEY)
-    return raw == null ? DEFAULT_WEIGHTS : { ...DEFAULT_WEIGHTS, ...JSON.parse(raw) }
-  } catch {
-    return DEFAULT_WEIGHTS
-  }
-}
-
-// Stored as a number of minutes, or absent for "no default".
-function loadDefaultDurationMinutes() {
-  try {
-    const minutes = parseFloat(localStorage.getItem(DEFAULT_DURATION_KEY))
-    return Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_DEFAULT_DURATION_MINUTES
-  } catch {
-    return DEFAULT_DEFAULT_DURATION_MINUTES
-  }
-}
-
-function loadView() {
-  try {
-    localStorage.removeItem(LEGACY_FOCUS_MODE_KEY)
-    return localStorage.getItem(VIEW_KEY) === 'forecast' ? 'forecast' : 'tasks'
-  } catch {
-    return 'tasks'
-  }
-}
-
-function loadOpenInDesktopApp() {
-  try {
-    return localStorage.getItem(OPEN_IN_DESKTOP_APP_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
-
-// Off by default, so subtasks rank alongside everything else until you
-// choose otherwise.
-function loadHideSubtasks() {
-  try {
-    return localStorage.getItem(HIDE_SUBTASKS_KEY) === 'true'
-  } catch {
-    return false
+  const saved = Object.entries(SECTION_OPEN_KEYS).map(([section, key]) => [section, readText(key)])
+  return {
+    ...SECTION_OPEN_DEFAULTS,
+    ...Object.fromEntries(saved.filter(([, raw]) => raw !== null).map(([section, raw]) => [section, raw === 'true'])),
   }
 }
 
@@ -306,28 +214,31 @@ export default function App() {
   // load, not on every 15s poll (see fetchTaskIdsWithComments).
   const [taskIdsWithComments, setTaskIdsWithComments] = useState(() => new Set())
   const [currentUserId, setCurrentUserId] = useState(null)
-  const [weights, setWeights] = useState(loadWeights)
-  const [leadTimes, setLeadTimes] = useState(loadLeadTimes)
-  const [holdLabels, setHoldLabels] = useState(loadHoldLabels)
+  const [weights, setWeights] = useState(() => loadSetting('weights', WEIGHTS_KEY))
+  const [leadTimes, setLeadTimes] = useState(() => loadSetting('leadTimes', LEAD_TIMES_KEY))
+  const [holdLabels, setHoldLabels] = useState(() => loadSetting('holdLabels', HOLD_LABELS_KEY))
   const [sectionsOpen, setSectionsOpen] = useState(loadSectionsOpen)
   // Ticks once a minute so tasks move out of "Not yet" when they open,
   // even between Todoist polls.
   const [now, setNow] = useState(() => new Date())
-  const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(loadDefaultDurationMinutes)
+  const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(() =>
+    loadSetting('defaultDurationMinutes', DEFAULT_DURATION_KEY),
+  )
   const [projectGroups, setProjectGroups] = useState(loadProjectGroups)
   // The group showing on this device, or null. Without one, the one-off
   // selection made in Settings applies (null = every project).
   const [activeGroupId, setActiveGroupId] = useState(() => loadActiveGroupId(projectGroups))
   const [customProjects, setCustomProjects] = useState(() => (activeGroupId === null ? loadCustomSelection() : null))
-  const [assignmentMode, setAssignmentMode] = useState(loadAssignmentMode)
-  const [openInDesktopApp, setOpenInDesktopApp] = useState(loadOpenInDesktopApp)
-  const [hideSubtasks, setHideSubtasks] = useState(loadHideSubtasks)
+  // Saved as plain text rather than JSON.
+  const [assignmentMode, setAssignmentMode] = useState(() => normalizeField('assignmentMode', readText(ASSIGNMENT_MODE_KEY)))
+  const [openInDesktopApp, setOpenInDesktopApp] = useState(() => readText(OPEN_IN_DESKTOP_APP_KEY) === 'true')
+  const [hideSubtasks, setHideSubtasks] = useState(() => loadSetting('hideSubtasks', HIDE_SUBTASKS_KEY))
   const [searchQuery, setSearchQuery] = useState('')
   // The top row's search field, open or not, for each view. Closing it keeps
   // what's searched for (the button stays lit); × or Esc clears it.
   const [searchOpen, setSearchOpen] = useState({ tasks: false, forecast: false })
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [view, setView] = useState(loadView)
+  const [view, setView] = useState(() => (readText(VIEW_KEY) === 'forecast' ? 'forecast' : 'tasks'))
   // The task searched for on the Forecast ("when will I work on X?"); also
   // set by a task's When? button on the Tasks view. Not saved.
   const [forecastTaskId, setForecastTaskId] = useState(null)
@@ -335,7 +246,7 @@ export default function App() {
   const [forecastSettingsOpen, setForecastSettingsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(signInResult?.message ?? '')
-  const [upNextOrder, setUpNextOrder] = useState(loadUpNextOrder)
+  const [upNextOrder, setUpNextOrder] = useState(() => loadSetting('upNextOrder', UP_NEXT_ORDER_KEY))
   const [activeDragId, setActiveDragId] = useState(null)
   // Tasks currently being marked complete: shown checked immediately, only
   // actually removed once Todoist confirms the close.
@@ -362,6 +273,12 @@ export default function App() {
   // data would briefly undo the change (or, after signing out, sign you back
   // in). The next poll picks up the real state.
   const localChangeCountRef = useRef(0)
+  // Bookkeeping for loads from Todoist: how many are running, the latest one
+  // started and applied, and when the background ones may try again.
+  const loadsRef = useRef(null)
+  loadsRef.current ??= { running: 0, started: 0, applied: 0, appliedAt: null, schedule: createRefreshSchedule() }
+  // When the list on screen is from, once background refreshes keep failing.
+  const [staleSince, setStaleSince] = useState(null)
 
   function isBusy() {
     return activeDragIdRef.current !== null || completingIdsRef.current.size > 0 || pendingWritesRef.current > 0
@@ -388,91 +305,41 @@ export default function App() {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   )
 
-  useEffect(() => saveUpNextOrder(upNextOrder), [upNextOrder])
-  useEffect(() => {
-    try {
-      localStorage.setItem(ASSIGNMENT_MODE_KEY, assignmentMode)
-    } catch {
-      // ignore storage failures
-    }
-  }, [assignmentMode])
+  useEffect(() => writeJson(UP_NEXT_ORDER_KEY, upNextOrder), [upNextOrder])
+  useEffect(() => writeText(ASSIGNMENT_MODE_KEY, assignmentMode), [assignmentMode])
   useEffect(() => saveProjectGroups(projectGroups), [projectGroups])
   useEffect(() => saveActiveGroupId(activeGroupId), [activeGroupId])
   useEffect(() => saveCustomSelection(customProjects), [customProjects])
+  useEffect(() => writeJson(LEAD_TIMES_KEY, leadTimes), [leadTimes])
+  useEffect(() => writeJson(HOLD_LABELS_KEY, holdLabels), [holdLabels])
+  useEffect(() => writeJson(WEIGHTS_KEY, weights), [weights])
+  useEffect(() => writeJson(DEFAULT_DURATION_KEY, defaultDurationMinutes), [defaultDurationMinutes])
+  useEffect(() => writeJson(HIDE_SUBTASKS_KEY, hideSubtasks), [hideSubtasks])
+  useEffect(() => writeJson(OPEN_IN_DESKTOP_APP_KEY, openInDesktopApp), [openInDesktopApp])
+  useEffect(() => writeText(VIEW_KEY, view), [view])
+  useEffect(() => saveForecastSettings(forecastSettings), [forecastSettings])
   useEffect(() => {
-    try {
-      localStorage.setItem(LEAD_TIMES_KEY, JSON.stringify(leadTimes))
-    } catch {
-      // ignore storage failures
-    }
-  }, [leadTimes])
-  useEffect(() => {
-    try {
-      localStorage.setItem(HOLD_LABELS_KEY, JSON.stringify(holdLabels))
-    } catch {
-      // ignore storage failures
-    }
-  }, [holdLabels])
-  useEffect(() => {
-    try {
-      for (const [section, key] of Object.entries(SECTION_OPEN_KEYS)) {
-        localStorage.setItem(key, String(sectionsOpen[section]))
-      }
-    } catch {
-      // ignore storage failures
-    }
+    for (const [section, key] of Object.entries(SECTION_OPEN_KEYS)) writeText(key, String(sectionsOpen[section]))
   }, [sectionsOpen])
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
     return () => clearInterval(id)
   }, [])
-  useEffect(() => {
-    try {
-      localStorage.setItem(WEIGHTS_KEY, JSON.stringify(weights))
-    } catch {
-      // ignore storage failures
-    }
-  }, [weights])
-  useEffect(() => {
-    try {
-      if (defaultDurationMinutes === null) localStorage.removeItem(DEFAULT_DURATION_KEY)
-      else localStorage.setItem(DEFAULT_DURATION_KEY, String(defaultDurationMinutes))
-    } catch {
-      // ignore storage failures
-    }
-  }, [defaultDurationMinutes])
-  useEffect(() => {
-    try {
-      localStorage.setItem(OPEN_IN_DESKTOP_APP_KEY, String(openInDesktopApp))
-    } catch {
-      // ignore storage failures
-    }
-  }, [openInDesktopApp])
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_KEY, view)
-    } catch {
-      // ignore storage failures
-    }
-  }, [view])
-  useEffect(() => saveForecastSettings(forecastSettings), [forecastSettings])
-  useEffect(() => {
-    try {
-      localStorage.setItem(HIDE_SUBTASKS_KEY, String(hideSubtasks))
-    } catch {
-      // ignore storage failures
-    }
-  }, [hideSubtasks])
 
   // `silent` is what a background poll uses: no "Refreshing…" flicker on
   // the button, and a failure (e.g. one dropped request) is swallowed
-  // rather than flashed as an error banner every 15 seconds — the manual
-  // Refresh button is still there if something's actually wrong.
+  // rather than flashed as an error banner every 15 seconds. If they keep
+  // failing, `staleSince` says how old the list is.
   //
   // Returns whether the fetched data was applied.
   async function loadFromTodoist(activeAuth, { silent = false } = {}) {
     const changeCountAtStart = localChangeCountRef.current
-    const isStale = () => localChangeCountRef.current !== changeCountAtStart || isBusy()
+    // Also dropped: an answer to an older request than the one last applied.
+    const { schedule } = loadsRef.current
+    const id = ++loadsRef.current.started
+    const isStale = () =>
+      localChangeCountRef.current !== changeCountAtStart || isBusy() || id < loadsRef.current.applied
+    loadsRef.current.running++
 
     if (!silent) {
       setLoading(true)
@@ -484,10 +351,14 @@ export default function App() {
         fetchProjects(activeAuth),
         fetchSections(activeAuth),
         fetchLabels(activeAuth),
-        fetchCurrentUser(activeAuth),
+        fetchCurrentUserOnce(activeAuth),
       ])
+      schedule.succeeded()
       if (isStale()) return false
 
+      loadsRef.current.applied = id
+      loadsRef.current.appliedAt = new Date()
+      setStaleSince(null)
       setTasks(taskData)
       setProjects(projectData)
       setSections(sectionData)
@@ -509,10 +380,16 @@ export default function App() {
       }
       return true
     } catch (err) {
-      if (err instanceof SignedOutError) handleSignedOut(err.message)
-      else if (!silent && !isStale()) setError(err.message || 'Something went wrong loading your tasks.')
+      if (err instanceof SignedOutError) {
+        handleSignedOut(err.message)
+        return false
+      }
+      schedule.failed(err)
+      if (!silent && !isStale()) setError(err.message || 'Something went wrong loading your tasks.')
+      else if (silent && schedule.isStruggling()) setStaleSince(loadsRef.current.appliedAt)
       return false
     } finally {
+      loadsRef.current.running--
       if (!silent) setLoading(false)
     }
   }
@@ -624,16 +501,25 @@ export default function App() {
   useEffect(() => {
     if (!auth) return
 
+    const { schedule } = loadsRef.current
     function poll() {
       if (document.visibilityState === 'hidden' || isBusy()) return
+      // One at a time, and not while waiting after a failure.
+      if (loadsRef.current.running > 0 || !schedule.canRefresh()) return
       loadFromTodoist(auth, { silent: true })
+    }
+    function wake() {
+      schedule.wake()
+      poll()
     }
 
     const intervalId = setInterval(poll, POLL_INTERVAL_MS)
-    document.addEventListener('visibilitychange', poll)
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
     return () => {
       clearInterval(intervalId)
-      document.removeEventListener('visibilitychange', poll)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('online', wake)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth])
@@ -774,78 +660,76 @@ export default function App() {
     setUpNextOrder((prev) => placeInUpNextOrder(prev, { visibleIds, taskId, index: targetIndex, upNextIds }))
   }
 
-  // Pulling a task from the ranked list into Up Next is a real write: it
-  // adds the Up Next label in Todoist (preserving whatever labels the task
-  // already had) so it shows up in Up Next on every device, not just here.
-  // Shown in place immediately; rolled back with an error if the save fails.
-  async function handleAddToUpNext(taskId, targetIndex) {
-    const task = tasksById[taskId]
-    if (!task) return
-    const previousLabels = task.labels
-    // Adding a held task to Up Next also releases its hold, so it doesn't
-    // land back in On hold if it's later sent down from Up Next.
-    const newLabels = withLabelAdded(withoutHoldLabels(task.labels, holdLabels), UP_NEXT_LABEL)
+  // Label changes go to Todoist one after another, since each starts by
+  // reading what the one before it wrote.
+  const labelWritesRef = useRef({ queue: Promise.resolve(), latest: {} })
+  function queueLabelWrite(taskId, change) {
+    const writes = labelWritesRef.current
+    const result = writes.queue.then(() => changeTaskLabels(auth, taskId, change))
+    writes.queue = result.catch(() => {})
+    return result
+  }
 
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
-    reorderUpNextLocally(taskId, targetIndex)
+  // Writes a label change to Todoist. `change` takes a task's labels and
+  // returns the new ones. It's shown right away from the labels we have, then
+  // settled by what Todoist has now, so labels added elsewhere since the last
+  // refresh are kept. Put back with an error if the save fails.
+  async function changeLabels(taskId, change, failureMessage) {
+    // Once the same task has been moved again, only that later move counts.
+    const { latest } = labelWritesRef.current
+    const move = (latest[taskId] = Symbol(taskId))
+    const setLabels = (labels) => {
+      if (latest[taskId] === move) setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels } : t)))
+    }
+    const previousLabels = tasksById[taskId].labels
+    setLabels(change(previousLabels))
 
     localChangeCountRef.current++
     pendingWritesRef.current++
     try {
-      await updateTaskLabels(auth, taskId, newLabels)
+      setLabels(await queueLabelWrite(taskId, change))
     } catch (err) {
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
-      setError(err.message || "Couldn't add that task to Up Next. Try again.")
+      setLabels(previousLabels)
+      setError(err.message || failureMessage)
     } finally {
       pendingWritesRef.current--
     }
   }
 
-  // The Remove link: strips the Up Next label (also a real write), same
-  // optimistic-then-rollback treatment.
-  async function handleRemoveFromUpNext(taskId) {
-    const task = tasksById[taskId]
-    if (!task) return
-    const previousLabels = task.labels
-    const newLabels = withLabelRemoved(task.labels, UP_NEXT_LABEL)
+  // Pulling a task from the ranked list into Up Next adds the Up Next label
+  // in Todoist, so it shows up there on every device, not just here. Adding a
+  // held task also releases its hold, so it doesn't land back in On hold if
+  // it's later sent down from Up Next.
+  function handleAddToUpNext(taskId, targetIndex) {
+    if (!tasksById[taskId]) return
+    reorderUpNextLocally(taskId, targetIndex)
+    changeLabels(
+      taskId,
+      (labels) => withLabelAdded(withoutHoldLabels(labels, holdLabels), UP_NEXT_LABEL),
+      "Couldn't add that task to Up Next. Try again.",
+    )
+  }
 
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
+  // The Remove link: strips the Up Next label.
+  function handleRemoveFromUpNext(taskId) {
+    if (!tasksById[taskId]) return
     setUpNextOrder((prev) => prev.filter((id) => id !== taskId))
-
-    localChangeCountRef.current++
-    pendingWritesRef.current++
-    try {
-      await updateTaskLabels(auth, taskId, newLabels)
-    } catch (err) {
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
-      setError(err.message || "Couldn't remove that task from Up Next. Try again.")
-    } finally {
-      pendingWritesRef.current--
-    }
+    changeLabels(
+      taskId,
+      (labels) => withLabelRemoved(labels, UP_NEXT_LABEL),
+      "Couldn't remove that task from Up Next. Try again.",
+    )
   }
 
   // Dropping a held task on Tasks: strips its hold label(s) so it ranks like
-  // any other task (unless a lead time still keeps it in Not yet). Same
-  // optimistic-then-rollback treatment as the Up Next writes.
-  async function handleReleaseHold(taskId) {
-    const task = tasksById[taskId]
-    if (!task) return
-    const previousLabels = task.labels
-    const newLabels = withoutHoldLabels(task.labels, holdLabels)
-    if (newLabels.length === previousLabels.length) return
-
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: newLabels } : t)))
-
-    localChangeCountRef.current++
-    pendingWritesRef.current++
-    try {
-      await updateTaskLabels(auth, taskId, newLabels)
-    } catch (err) {
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, labels: previousLabels } : t)))
-      setError(err.message || "Couldn't take that task off hold. Try again.")
-    } finally {
-      pendingWritesRef.current--
-    }
+  // any other task (unless a lead time still keeps it in Not yet).
+  function handleReleaseHold(taskId) {
+    if (!leadById[taskId]?.heldBy) return
+    changeLabels(
+      taskId,
+      (labels) => withoutHoldLabels(labels, holdLabels),
+      "Couldn't take that task off hold. Try again.",
+    )
   }
 
   function handleDragStart(event) {
@@ -909,8 +793,7 @@ export default function App() {
       // closed successfully, and it just falls back to reappearing in Up
       // Next like it would have before this existed.
       if (task?.due?.is_recurring && hasUpNextLabel(task)) {
-        const newLabels = withLabelRemoved(task.labels, UP_NEXT_LABEL)
-        await updateTaskLabels(auth, taskId, newLabels).catch(() => {})
+        await queueLabelWrite(taskId, (labels) => withLabelRemoved(labels, UP_NEXT_LABEL)).catch(() => {})
       }
 
       setTasks((prev) => prev.filter((t) => t.id !== taskId))
@@ -1015,6 +898,8 @@ export default function App() {
     setLabels([])
     setTaskIdsWithComments(new Set())
     setCurrentUserId(null)
+    setStaleSince(null)
+    loadsRef.current.appliedAt = null
     // Settings are left as they are on this device; the next sign-in syncs
     // them, or asks which to keep if they've drifted apart.
   }
@@ -1145,6 +1030,11 @@ export default function App() {
       </div>
 
       {error && <p className="error">{error}</p>}
+      {!error && staleSince && (
+        <p className="sync-banner" role="status">
+          Todoist isn't answering, so this list is from {CLOCK_FORMAT.format(staleSince)}. Still trying.
+        </p>
+      )}
 
       {auth.kind === 'token' && (
         <p className="sync-banner">

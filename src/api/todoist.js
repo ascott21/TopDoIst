@@ -6,31 +6,34 @@
 // favor of this unified v1 API, which paginates every list endpoint as
 // { results: [...], next_cursor: "..." } instead of returning a flat array.
 
+import { readText, writeText } from '../lib/storage.js'
+
 const BASE_URL = 'https://api.todoist.com/api/v1'
 const TOKEN_KEY = 'topdoist:token'
+// Todoist itself gives up on a request after 15 seconds.
+const TIMEOUT_MS = 20_000
+// How many items to ask for at a time: the most Todoist allows (it gives 50
+// unless asked).
+const PAGE_SIZE = 200
 
-export function getStoredToken() {
-  try {
-    return localStorage.getItem(TOKEN_KEY) ?? ''
-  } catch {
-    return ''
+export const getStoredToken = () => readText(TOKEN_KEY) ?? ''
+export const storeToken = (token) => writeText(TOKEN_KEY, token)
+export const clearStoredToken = () => writeText(TOKEN_KEY, null)
+
+// Todoist is getting too many requests from this account. `retryAfterMs` is
+// how long it asked us to wait, or null if it didn't say.
+export class RateLimitedError extends Error {
+  constructor(retryAfterMs) {
+    super('Todoist is getting too many requests from your account. Try again in a few minutes.')
+    this.name = 'RateLimitedError'
+    this.retryAfterMs = retryAfterMs
   }
 }
 
-export function storeToken(token) {
-  try {
-    localStorage.setItem(TOKEN_KEY, token)
-  } catch {
-    // ignore storage failures (private browsing, etc.)
-  }
-}
-
-export function clearStoredToken() {
-  try {
-    localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // ignore
-  }
+async function rateLimited(res) {
+  const body = await res.json().catch(() => null)
+  const seconds = Number(body?.error_extra?.retry_after ?? res.headers.get('retry-after'))
+  return new RateLimitedError(seconds > 0 ? seconds * 1000 : null)
 }
 
 // A signed-in token can stop working early (signing in on another device can
@@ -38,12 +41,19 @@ export function clearStoredToken() {
 // `auth.fetch` lets the server (and tests) supply their own fetch.
 async function request(auth, path, { headers, ...init } = {}) {
   const attempt = (token) =>
-    (auth.fetch ?? fetch)(`${BASE_URL}${path}`, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } })
+    (auth.fetch ?? fetch)(`${BASE_URL}${path}`, {
+      ...init,
+      headers: { ...headers, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout?.(TIMEOUT_MS),
+    }).catch((err) => {
+      throw err?.name === 'TimeoutError' ? new Error('Todoist took too long to answer. Try again.') : err
+    })
 
   const token = await auth.getToken()
   let res = await attempt(token)
   if (res.status === 401 && auth.kind === 'session') res = await attempt(await auth.getToken(token))
   if (res.ok) return res
+  if (res.status === 429) throw await rateLimited(res)
   if (auth.kind === 'token' && (res.status === 401 || res.status === 403)) {
     throw new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
   }
@@ -51,9 +61,9 @@ async function request(auth, path, { headers, ...init } = {}) {
 }
 
 async function requestPage(auth, path, cursor, params) {
-  const query = new URLSearchParams(params)
+  const query = new URLSearchParams({ ...params, limit: PAGE_SIZE })
   if (cursor) query.set('cursor', cursor)
-  const res = await request(auth, query.size ? `${path}?${query}` : path)
+  const res = await request(auth, `${path}?${query}`)
   return res.json()
 }
 
@@ -103,15 +113,21 @@ export async function closeTask(auth, taskId) {
   await request(auth, `/tasks/${taskId}/close`, { method: 'POST' })
 }
 
-// Replaces a task's full label list — the update endpoint takes the whole
-// array, not an add/remove delta, so callers must include every label the
-// task should keep, not just the one changing.
-export async function updateTaskLabels(auth, taskId, labels) {
+// Changes a task's labels and returns the result. The update endpoint takes
+// the whole list, not an add/remove delta, so the current one is read first:
+// ours can be out of date, and sending it would undo labels added elsewhere
+// since (by an automation, say). `change` takes the labels and returns the
+// new ones.
+export async function changeTaskLabels(auth, taskId, change) {
+  const current = (await (await request(auth, `/tasks/${taskId}`)).json()).labels ?? []
+  const labels = change(current)
+  if (labels.length === current.length && labels.every((l, i) => l === current[i])) return labels
   await request(auth, `/tasks/${taskId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ labels }),
   })
+  return labels
 }
 
 // There's no plain REST-style "/user" endpoint in the unified API — current
@@ -125,4 +141,18 @@ export async function fetchCurrentUser(auth) {
     body: new URLSearchParams({ sync_token: '*', resource_types: '["user"]' }),
   })
   return (await res.json()).user ?? null
+}
+
+const usersByAuth = new WeakMap()
+
+// The same, asked only once per sign-in, for the app's regular refreshes:
+// who you are doesn't change, and Todoist allows far fewer of this kind of
+// request (a full sync) than of the others.
+export async function fetchCurrentUserOnce(auth) {
+  if (!usersByAuth.has(auth)) {
+    const user = await fetchCurrentUser(auth)
+    if (!user) return null
+    usersByAuth.set(auth, user)
+  }
+  return usersByAuth.get(auth)
 }
