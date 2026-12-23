@@ -68,11 +68,17 @@ test('checked-off tasks come from the activity log, at most a year per request',
   for (const { path, query } of requests) {
     assert.equal(path, '/activities')
     assert.deepEqual(
-      ['object_event_types', 'parent_project_id', 'initiator_id'].map((name) => query.get(name)),
-      ['item:completed', 'p1', 'u1'],
+      ['object_event_types', 'parent_project_id', 'initiator_id', 'limit'].map((name) => query.get(name)),
+      ['["item:completed"]', 'p1', 'u1', '100'],
     )
   }
-  assert.equal(requests[0].query.get('date_from'), range.from.toISOString())
+  assert.equal(requests[0].query.get('date_from'), '2025-11-01T04:00:00Z')
   assert.equal(requests[1].query.get('date_from'), requests[0].query.get('date_to'))
-  assert.equal(requests[1].query.get('date_to'), range.to.toISOString())
+  assert.equal(requests[1].query.get('date_to'), '2026-12-01T05:00:00Z')
+})
+
+test('a refused request passes on what Todoist said was wrong', async () => {
+  const messageFor = async (answer) => (await fetchProjects(fakeAuth(answer).auth).catch((e) => e)).message
+  assert.equal(await messageFor(() => Response.json({ error: 'Invalid argument value' }, { status: 400 })), 'Todoist API error (400: Invalid argument value)')
+  assert.equal(await messageFor(() => new Response('oops', { status: 502 })), 'Todoist API error (502)')
 })

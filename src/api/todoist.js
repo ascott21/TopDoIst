@@ -58,11 +58,14 @@ async function request(auth, path, { headers, ...init } = {}) {
     const err = new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
     throw Object.assign(err, { status: res.status })
   }
-  throw Object.assign(new Error(`Todoist API error (${res.status})`), { status: res.status })
+  // Todoist says what was wrong with the request, which is worth passing on.
+  const reason = (await res.json().catch(() => null))?.error
+  const detail = typeof reason === 'string' && reason ? `: ${reason}` : ''
+  throw Object.assign(new Error(`Todoist API error (${res.status}${detail})`), { status: res.status })
 }
 
 async function requestPage(auth, path, cursor, params) {
-  const query = new URLSearchParams({ ...params, limit: PAGE_SIZE })
+  const query = new URLSearchParams({ limit: PAGE_SIZE, ...params })
   if (cursor) query.set('cursor', cursor)
   const res = await request(auth, `${path}?${query}`)
   return res.json()
@@ -94,9 +97,14 @@ export function fetchArchivedProjects(auth) {
   return fetchAllPages(auth, '/projects/archived')
 }
 
-// The activity log covers at most a year at a time.
+// The activity log covers at most a year at a time. It's asked for the way
+// Todoist's own library does it: a list goes in as JSON, and 100 at a time.
 const MAX_LOG_DAYS = 360
+const LOG_PAGE_SIZE = 100
 const DAY_MS = 86_400_000
+
+// "2026-09-01T04:00:00Z"
+const logTime = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 
 // The times you checked off a task in one project, from the activity log
 // (the list of completed tasks leaves out each repeat of a recurring task).
@@ -106,11 +114,12 @@ export async function fetchCompletionEvents(auth, { projectId, userId, from, to 
   for (let start = from.getTime(); start < to.getTime(); start += MAX_LOG_DAYS * DAY_MS) {
     const end = Math.min(to.getTime(), start + MAX_LOG_DAYS * DAY_MS)
     const page = await fetchAllPages(auth, '/activities', {
-      object_event_types: 'item:completed',
+      object_event_types: JSON.stringify(['item:completed']),
+      limit: LOG_PAGE_SIZE,
       parent_project_id: projectId,
       ...(userId ? { initiator_id: userId } : {}),
-      date_from: new Date(start).toISOString(),
-      date_to: new Date(end).toISOString(),
+      date_from: logTime(start),
+      date_to: logTime(end),
     })
     events.push(...page)
   }
