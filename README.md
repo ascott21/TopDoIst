@@ -475,7 +475,7 @@ Which events count:
 | Tentative, or not answered yet | yes |
 | Declined | no |
 | Shown as "Free" (TRANSP:TRANSPARENT) — most all-day events | no |
-| Title contains the task-time keyword (default `[task]`) | no — that's time you've blocked *for* tasks, which the tasks already count |
+| Focus block: the title contains one of your phrases (default `[task]`) | no — that's time you've blocked *for* tasks, which the tasks already count |
 | All-day and "Busy" (e.g. out of office) | the whole day |
 
 Declined/tentative is read from your attendee response, matched by your
@@ -621,6 +621,52 @@ sections (everything starts open; remembered in this browser). A
 collapsed week keeps its totals in view, plus a count
 of red and yellow days.
 
+### Look back
+
+**Look back**, a link at the foot of the Forecast, compares past work days with
+the tasks you checked off: how much of your open time went to tasks, and how
+much is unaccounted for. Pick last month, the last 3 or 12 months, or any dates
+up to yesterday, and show the results by week or month.
+
+```
+open time      work time − meetings − reserved time, as on the Forecast
+− tasks        checked off in that week or month
+= unaccounted
+```
+
+- **Focus blocks** are open time. The phrases that mark them are the
+  Forecast's own list. Each report shows the events that matched, so you can
+  untick a wrong one, and other busy events of 2 hours or more, so you can tick
+  one that was missed. Those corrections stay in this browser.
+- **Short gaps** (under the Forecast's minimum gap) are shown on their own line
+  by default, or count as open or busy time.
+- **Days off** are work days taken up by a single busy event. They're left out,
+  and so are tasks checked off in a week with no work days at all. All-day
+  "Work from …" events don't count as days off here. A holiday that isn't on
+  the calendar counts as a work day.
+- **Tasks** come from Todoist's activity log, since its list of completed tasks
+  leaves out each repeat of a recurring one. Only tasks you checked off count,
+  in the Forecast's projects, in the week you checked them off. Repeats count
+  once a day, a task checked off twice counts once, and a parent only adds what
+  it has beyond its subtasks. On Todoist's free plan the log covers only the
+  last week.
+- **Durations** are the ones the log has. It doesn't have them for older
+  completions; those use the task's current duration if it's recurring and
+  still active, otherwise the default. Time that comes from the default is
+  shown separately, along with what a default 15 minutes longer would give.
+- **Archived projects**: Todoist takes a project out from under its parent when
+  it's archived, so "Work and its sub-projects" can't find it. Archived projects
+  with tasks in the dates shown are listed for you to tick.
+
+**Suggested buffer** is unaccounted time as a percentage of task time, to the
+nearest 5%: the same thing the Forecast's [buffer](#buffer-for-unplanned-work)
+means. Short gaps never count toward it, since the Forecast never plans tasks
+into them. It needs at least 10 work days. It's likely on the high side, because
+unaccounted time also includes breaks and tasks that ran long, and it depends a
+lot on the default duration while many tasks don't have their own.
+
+The calculations are in `src/lib/forecast/lookBack.js`.
+
 ### Calendar connection
 
 The calendar comes in through its **secret iCal address** (Google
@@ -645,7 +691,7 @@ occurrences that were moved or cancelled.
 ### Forecast settings
 
 The gear opens Forecast settings while the Forecast is showing: calendar
-address and your email, task-time keyword, work hours per weekday, the
+address and your email, focus block phrases, work hours per weekday, the
 minimum usable gap, reserved time, default duration, buffer,
 minimum time block, whether on-hold tasks count (and for how many work
 days), how many weeks to look ahead (default 4), the
@@ -667,7 +713,7 @@ sign-in locally too, put the variables below in `.env.local` and add
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
 extra to install). They cover sign-in, settings sync, TRMNL, calendars, choosing projects, project groups, the Up
-Next order, requests to Todoist and how the Forecast splits tasks into blocks. GitHub runs them, and a build,
+Next order, requests to Todoist, how the Forecast splits tasks into blocks, and Look back. GitHub runs them, and a build,
 on every pull request (`.github/workflows/test.yml`).
 
 ## Deploying

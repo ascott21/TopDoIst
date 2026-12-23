@@ -2134,3 +2134,253 @@ select {
     padding-left: 4.4rem;
   }
 }
+
+/* Look back */
+.fc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.fc-footer .link-button,
+.look-back .link-button {
+  font-size: inherit;
+}
+
+.look-back h2 {
+  margin: 0;
+}
+
+.look-back h2 + .fc-caption {
+  margin-top: 0.2rem;
+}
+
+.look-back .lb-back {
+  padding: 0.4rem 0;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.lb-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.lb-range .project-switcher {
+  margin: 0;
+}
+
+.lb-dates {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.lb-dates input {
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.fc-caption strong {
+  color: var(--text);
+}
+
+.lb-buffer p {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.lb-buffer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.fc-card.lb-buffer h3,
+.lb-how h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.lb-buffer-head button {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+.lb-results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.lb-results-head .fc-legend,
+.lb-results-head .view-switch {
+  margin: 0;
+}
+
+.lb-by {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.lb-by .view-switch button {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.lb-timed {
+  background: var(--fc-blue);
+}
+
+.lb-assumed {
+  background: var(--fc-part-prev);
+}
+
+/* Unaccounted time is hollow, so it's told apart by more than its color. */
+.fc-legend .lb-unaccounted {
+  border: 1px solid var(--text-muted);
+}
+
+.lb-bar {
+  display: flex;
+  height: 0.65rem;
+  margin-top: 0.35rem;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+.lb-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-bottom: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-table th,
+.lb-table td {
+  padding: 0.55rem 0.4rem;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.lb-table tr > :first-child {
+  width: 37%;
+  padding-left: 0.75rem;
+  text-align: left;
+  font-weight: 400;
+}
+
+.lb-table tr > :last-child {
+  width: 23%;
+  padding-right: 0.75rem;
+}
+
+.lb-table td:last-child {
+  font-weight: 600;
+}
+
+.lb-table thead th {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.lb-table tbody th,
+.lb-table tbody td {
+  border-top: 1px solid var(--border);
+}
+
+.lb-off {
+  color: var(--text-muted);
+}
+
+.lb-narrow {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .lb-wide {
+    display: none;
+  }
+
+  .lb-narrow {
+    display: inline;
+  }
+
+  .lb-table {
+    font-size: 0.85rem;
+  }
+}
+
+.lb-how {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 0.5rem 0 0.25rem;
+}
+
+.lb-how > * + * {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.lb-how .weight-hint {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.lb-events {
+  margin-top: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.lb-event {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2rem;
+  font-size: 0.88rem;
+}
+
+.lb-event input {
+  flex-shrink: 0;
+}
+
+.lb-event-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lb-event .fc-muted {
+  white-space: nowrap;
+  font-size: 0.8rem;
+}

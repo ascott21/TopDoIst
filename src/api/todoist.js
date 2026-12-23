@@ -55,13 +55,17 @@ async function request(auth, path, { headers, ...init } = {}) {
   if (res.ok) return res
   if (res.status === 429) throw await rateLimited(res)
   if (auth.kind === 'token' && (res.status === 401 || res.status === 403)) {
-    throw new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
+    const err = new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
+    throw Object.assign(err, { status: res.status })
   }
-  throw new Error(`Todoist API error (${res.status})`)
+  // Todoist says what was wrong with the request, which is worth passing on.
+  const reason = (await res.json().catch(() => null))?.error
+  const detail = typeof reason === 'string' && reason ? `: ${reason}` : ''
+  throw Object.assign(new Error(`Todoist API error (${res.status}${detail})`), { status: res.status })
 }
 
 async function requestPage(auth, path, cursor, params) {
-  const query = new URLSearchParams({ ...params, limit: PAGE_SIZE })
+  const query = new URLSearchParams({ limit: PAGE_SIZE, ...params })
   if (cursor) query.set('cursor', cursor)
   const res = await request(auth, `${path}?${query}`)
   return res.json()
@@ -87,6 +91,39 @@ export function fetchActiveTasks(auth) {
 
 export function fetchProjects(auth) {
   return fetchAllPages(auth, '/projects')
+}
+
+export function fetchArchivedProjects(auth) {
+  return fetchAllPages(auth, '/projects/archived')
+}
+
+// The activity log covers at most a year at a time. It's asked for the way
+// Todoist's own library does it: a list goes in as JSON, and 100 at a time.
+const MAX_LOG_DAYS = 360
+const LOG_PAGE_SIZE = 100
+const DAY_MS = 86_400_000
+
+// "2026-09-01T04:00:00Z"
+const logTime = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`
+
+// The times you checked off a task in one project, from the activity log
+// (the list of completed tasks leaves out each repeat of a recurring task).
+// `from` and `to` are Dates; `to` isn't included. Works for archived projects.
+export async function fetchCompletionEvents(auth, { projectId, userId, from, to }) {
+  const events = []
+  for (let start = from.getTime(); start < to.getTime(); start += MAX_LOG_DAYS * DAY_MS) {
+    const end = Math.min(to.getTime(), start + MAX_LOG_DAYS * DAY_MS)
+    const page = await fetchAllPages(auth, '/activities', {
+      object_event_types: JSON.stringify(['item:completed']),
+      limit: LOG_PAGE_SIZE,
+      parent_project_id: projectId,
+      ...(userId ? { initiator_id: userId } : {}),
+      date_from: logTime(start),
+      date_to: logTime(end),
+    })
+    events.push(...page)
+  }
+  return events
 }
 
 export function fetchSections(auth) {

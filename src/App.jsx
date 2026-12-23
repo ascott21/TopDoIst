@@ -58,6 +58,7 @@ import SectionToggle from './components/SectionToggle'
 import DropSection from './components/DropSection'
 import ForecastView, { ForecastSearch } from './components/ForecastView'
 import ForecastSettings from './components/ForecastSettings'
+import LookBackView from './components/LookBackView'
 import { loadPlan, savePlan } from './lib/forecast/blocks'
 import { plannedSpan } from './lib/forecast/lookup'
 import { buildForecast } from './lib/forecast/engine'
@@ -244,6 +245,11 @@ export default function App() {
   const [forecastTaskId, setForecastTaskId] = useState(null)
   const [forecastSettings, setForecastSettings] = useState(loadForecastSettings)
   const [forecastSettingsOpen, setForecastSettingsOpen] = useState(false)
+  // Look back, opened from the foot of the Forecast and shown in its place.
+  // The count goes up with each Refresh, to read the history again.
+  const [lookBackOpen, setLookBackOpen] = useState(false)
+  const [refreshCount, setRefreshCount] = useState(0)
+  const lookingBack = view === 'forecast' && lookBackOpen
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(signInResult?.message ?? '')
   const [upNextOrder, setUpNextOrder] = useState(() => loadSetting('upNextOrder', UP_NEXT_ORDER_KEY))
@@ -611,7 +617,7 @@ export default function App() {
   const forecastPlan = useRef(undefined)
   if (forecastPlan.current === undefined) forecastPlan.current = loadPlan()
   const forecast = useMemo(() => {
-    if (view !== 'forecast') return null
+    if (view !== 'forecast' || lookBackOpen) return null
     return buildForecast({
       tasks,
       projects,
@@ -624,7 +630,7 @@ export default function App() {
       now,
       previousPlan: forecastPlan.current,
     })
-  }, [view, tasks, projects, calendarOccurrences, forecastSettings, leadTimes, holdLabels, assignmentMode, currentUserId, now])
+  }, [view, lookBackOpen, tasks, projects, calendarOccurrences, forecastSettings, leadTimes, holdLabels, assignmentMode, currentUserId, now])
   // Only remember a complete picture: before tasks or the calendar have
   // loaded, the forecast would put everything somewhere else.
   const forecastReady = tasks.length > 0 && (!forecastSettings.icalUrl || !!calendarFeed.calendar)
@@ -634,8 +640,14 @@ export default function App() {
     savePlan(forecast.plan)
   }, [forecast, forecastReady])
 
+  function openLookBack(open) {
+    setLookBackOpen(open)
+    window.scrollTo({ top: 0 })
+  }
+
   // A task's When? button: the Forecast, with that task searched for.
   function showInForecast(taskId) {
+    setLookBackOpen(false)
     setForecastTaskId(taskId)
     setSearchOpen((prev) => ({ ...prev, forecast: true }))
     setView('forecast')
@@ -989,6 +1001,7 @@ export default function App() {
             onClick={() => {
               loadFromTodoist(auth)
               if (view === 'forecast') calendarFeed.refresh()
+              setRefreshCount((n) => n + 1)
             }}
             disabled={loading}
           >
@@ -1023,7 +1036,10 @@ export default function App() {
           role="tab"
           aria-selected={view === 'forecast'}
           className={view === 'forecast' ? 'is-active' : ''}
-          onClick={() => setView('forecast')}
+          onClick={() => {
+            setView('forecast')
+            setLookBackOpen(false)
+          }}
         >
           Forecast
         </button>
@@ -1059,6 +1075,24 @@ export default function App() {
           sectionsById={sectionsById}
           selectedTaskId={forecastTaskId}
           onSelectTask={setForecastTaskId}
+          onLookBack={() => openLookBack(true)}
+        />
+      )}
+
+      {lookingBack && (
+        <LookBackView
+          auth={auth}
+          currentUserId={currentUserId}
+          projects={projects}
+          tasksById={tasksById}
+          calendarState={calendarFeed}
+          settings={forecastSettings}
+          onChangeSettings={(patch) => setForecastSettings((prev) => normalizeForecastSettings({ ...prev, ...patch }))}
+          onOpenSettings={() => setForecastSettingsOpen(true)}
+          onBack={() => openLookBack(false)}
+          onSignedOut={handleSignedOut}
+          todayKey={todayKey}
+          refreshKey={refreshCount}
         />
       )}
 
