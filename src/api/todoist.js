@@ -12,6 +12,9 @@ const BASE_URL = 'https://api.todoist.com/api/v1'
 const TOKEN_KEY = 'topdoist:token'
 // Todoist itself gives up on a request after 15 seconds.
 const TIMEOUT_MS = 20_000
+// How many items to ask for at a time: the most Todoist allows (it gives 50
+// unless asked).
+const PAGE_SIZE = 200
 
 export const getStoredToken = () => readText(TOKEN_KEY) ?? ''
 export const storeToken = (token) => writeText(TOKEN_KEY, token)
@@ -58,9 +61,9 @@ async function request(auth, path, { headers, ...init } = {}) {
 }
 
 async function requestPage(auth, path, cursor, params) {
-  const query = new URLSearchParams(params)
+  const query = new URLSearchParams({ ...params, limit: PAGE_SIZE })
   if (cursor) query.set('cursor', cursor)
-  const res = await request(auth, query.size ? `${path}?${query}` : path)
+  const res = await request(auth, `${path}?${query}`)
   return res.json()
 }
 

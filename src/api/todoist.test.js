@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeTaskLabels, fetchCurrentUserOnce, fetchProjects, RateLimitedError } from './todoist.js'
+import { changeTaskLabels, fetchActiveTasks, fetchCommentsForProject, fetchCurrentUserOnce, fetchProjects, RateLimitedError } from './todoist.js'
 
 function fakeAuth(answer) {
   const requests = []
   const fetch = async (url, init) => {
-    const request = { method: init.method ?? 'GET', path: new URL(url).pathname.replace('/api/v1', ''), body: init.body }
+    const request = { method: init.method ?? 'GET', path: new URL(url).pathname.replace('/api/v1', ''), query: new URL(url).searchParams, body: init.body }
     requests.push(request)
     return answer(request)
   }
@@ -23,6 +23,19 @@ test('a label change keeps labels added elsewhere, and writes only when somethin
   assert.deepEqual(labels, ['Lead3', 'Blocked'])
   await changeTaskLabels(auth, 't1', remove)
   assert.deepEqual(requests.map((r) => r.method), ['GET', 'POST', 'GET'])
+})
+
+test('lists come in batches of 200, joined in order', async () => {
+  const all = Array.from({ length: 450 }, (_, i) => ({ id: `t${i}` }))
+  const { auth, requests } = fakeAuth(({ query }) => {
+    const [from, limit] = [Number(query.get('cursor') ?? 0), Number(query.get('limit') ?? 50)]
+    const next = from + limit
+    return Response.json({ results: all.slice(from, next), next_cursor: next < all.length ? String(next) : null })
+  })
+  assert.deepEqual(await fetchActiveTasks(auth), all)
+  assert.deepEqual(requests.map((r) => r.query.get('limit')), ['200', '200', '200'])
+  await fetchCommentsForProject(auth, 'p1')
+  assert.equal(requests[3].query.get('project_id'), 'p1')
 })
 
 test('who you are is asked once per sign-in, and again after a failure', async () => {

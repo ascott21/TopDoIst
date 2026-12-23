@@ -353,7 +353,7 @@ out of your way:
   it's getting too many requests. If they keep failing, a line at the top
   says how old the list is.
 
-Each refresh takes four requests, plus one for every further 50 tasks. Who
+Each refresh takes four requests, plus one for every further 200 tasks. Who
 you are is asked only once per sign-in: that's a "full sync" request, which
 Todoist limits to 100 per 15 minutes for your whole account, and every open
 tab and device adds to it.
