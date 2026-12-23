@@ -1,4 +1,5 @@
 import { callback, login, logout, token } from './auth.js'
+import { calendar } from './calendar.js'
 import { loadConfig } from './config.js'
 import { json, nodeHandler } from './http.js'
 import { settings } from './settings.js'
@@ -10,6 +11,7 @@ export const ROUTES = {
   '/api/auth/callback': { method: 'GET', run: callback },
   '/api/auth/token': { method: 'POST', run: token },
   '/api/auth/logout': { method: 'POST', run: logout },
+  '/api/ical': { method: 'POST', run: calendar },
   '/api/settings': { method: 'POST', run: settings },
   '/api/trmnl': { method: 'GET', run: trmnlData },
   '/api/trmnl/key': { method: 'POST', run: trmnlKey },

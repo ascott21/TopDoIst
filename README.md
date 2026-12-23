@@ -163,7 +163,9 @@ the ranked list) actually applies (or removes) an **"Up Next" label** on
 the task in Todoist — this is the one place besides marking a task
 complete where the app writes back. That means which tasks are in Up Next
 is the same everywhere you sign in, not just this browser: label a task
-from your phone's Todoist app directly and it'll show up here too.
+from your phone's Todoist app directly and it'll show up here too. Just
+before writing, the task's current labels are read back from Todoist, so a
+label added elsewhere in the meantime (by an automation, say) is kept.
 
 Positions are relative to the tasks you can see. While a
 [project group](#project-groups) or filter is hiding part of Up Next, dragging
@@ -176,9 +178,9 @@ when a recurring task has looped back around with a new due date (see
 below) instead of it just quietly showing back up unexplained.
 
 Manual **order** within Up Next is different — Todoist has no concept of a
-custom order within a label, so drag-to-reorder stays local to this
-browser (persisted, but not synced) and never touches the network. A task
-that's in Up Next because of its label but has no saved position here yet
+custom order within a label, so drag-to-reorder is a TopDoist setting. It
+[syncs](#sign-in-and-syncing) when you're signed in and is never written to
+Todoist. A task that's in Up Next because of its label but has no saved position yet
 (e.g. it was labeled on another device) gets appended in score order until
 you drag it somewhere specific.
 
@@ -345,17 +347,16 @@ out of your way:
   interval.
 - It's paused while a drag, a completion, or an Up Next label write is in
   progress, so a poll landing mid-action can't step on it.
-- A failed background poll fails quietly rather than flashing an error —
-  the manual Refresh button (and its own error handling) is still there
-  if something's actually wrong.
+- Only one runs at a time.
+- A failed background poll fails quietly rather than flashing an error, and
+  the next ones wait longer: up to 5 minutes, or as long as Todoist asks when
+  it's getting too many requests. If they keep failing, a line at the top
+  says how old the list is.
 
-15 seconds was chosen with real margin against Todoist's rate limits in
-mind (sources put the limit somewhere around several hundred to a
-thousand requests per 15 minutes per token — at this interval a full
-refresh's ~5 requests works out to roughly 225–300 requests per 15
-minutes), including room for having the app open in more than one tab or
-device at once, which multiplies the request rate since each polls
-independently.
+Each refresh takes four requests, plus one for every further 50 tasks. Who
+you are is asked only once per sign-in: that's a "full sync" request, which
+Todoist limits to 100 per 15 minutes for your whole account, and every open
+tab and device adds to it.
 
 ## Settings
 
@@ -626,12 +627,12 @@ The calendar comes in through its **secret iCal address** (Google
 Calendar: Settings → your calendar → Integrate calendar → *Secret address
 in iCal format*; Outlook and iCloud addresses work too). Browsers can't
 read those feeds directly (no CORS), so a small Vercel function,
-`api/ical.js`, fetches it on the page's behalf — the one piece of
-TopDoist that runs on a server. It only fetches from Google, Outlook and
-iCloud calendar hosts over HTTPS (so it can't be used as an open proxy),
-takes the address in a POST body rather than the URL (so it stays out of
-request logs), and never caches. `npm run dev` serves the same endpoint
-through a small Vite plugin. If you're signed in, the address
+`api/ical.js`, fetches it on the page's behalf. It only answers people
+signed in with Todoist, only fetches from Google, Outlook and iCloud
+calendar hosts over HTTPS (so it can't be used as an open proxy), stops at
+10 MB, takes the address in a POST body rather than the URL (so it stays out
+of request logs), and never caches. `npm run dev` serves the same endpoint
+without the sign-in check. If you're signed in, the address
 [syncs](#sign-in-and-syncing), encrypted; otherwise it stays in this browser. The feed is refreshed every 10 minutes
 while the Forecast is open, and with the Refresh button.
 
@@ -665,13 +666,14 @@ sign-in locally too, put the variables below in `.env.local` and add
 `http://localhost:5173/api/auth/callback` to the Todoist app's redirect URLs.
 
 `npm test` runs the automated tests (Node's built-in test runner, nothing
-extra to install). They cover sign-in, settings sync, TRMNL, choosing projects, project groups, the Up
-Next order and how the Forecast splits tasks into blocks.
+extra to install). They cover sign-in, settings sync, TRMNL, calendars, choosing projects, project groups, the Up
+Next order, requests to Todoist and how the Forecast splits tasks into blocks. GitHub runs them, and a build,
+on every pull request (`.github/workflows/test.yml`).
 
 ## Deploying
 
 This is a Vite app deployed on Vercel (config included). The page is static;
-the functions in `api/` handle sign-in, synced settings and fetching the
+the functions in `api/` handle sign-in, synced settings, TRMNL and fetching the
 Forecast's calendar. Sign-in needs:
 
 1. **A Todoist app**, from Todoist's App Management Console. Its OAuth
@@ -689,6 +691,11 @@ Forecast's calendar. Sign-in needs:
 
 If something's missing, signing in says which. Changes to these only apply
 to deployments made afterwards.
+
+`vercel.json` sets the site's security headers. Its `Content-Security-Policy`
+lists everywhere the page may connect to (TopDoist itself and
+`api.todoist.com`), so calling another service from the browser means adding it
+there.
 
 Preview deployments share the database but keep their own data. Signing in on
 a preview goes by way of the live site: Todoist sends you back to the live

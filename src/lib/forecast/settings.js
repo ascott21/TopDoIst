@@ -5,6 +5,7 @@
 // are shared with the Tasks view.
 
 import { normalizeSelection, selectedIds } from '../projectSelection.js'
+import { readJson, writeJson } from '../storage.js'
 
 const STORAGE_KEY = 'topdoist:forecastSettings'
 
@@ -122,20 +123,11 @@ export function normalizeForecastSettings(raw) {
 }
 
 export function loadForecastSettings() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return normalizeForecastSettings(raw == null ? null : JSON.parse(raw))
-  } catch {
-    return normalizeForecastSettings(null)
-  }
+  return normalizeForecastSettings(readJson(STORAGE_KEY))
 }
 
 export function saveForecastSettings(settings) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-  } catch {
-    // ignore storage failures
-  }
+  writeJson(STORAGE_KEY, settings)
 }
 
 export function parseSelfEmails(value) {

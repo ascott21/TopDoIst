@@ -169,6 +169,26 @@ test('signing out ends that device only, and the last one deletes the Todoist ac
   assert.ok(![...redis.data.keys()].some((k) => k.endsWith(':auth')))
 })
 
+test('signing in again on the same browser replaces its session, so signing out still deletes the access', async () => {
+  const { browser, redis } = setUp()
+  const b = browser()
+  await b.signIn()
+  const first = new Map(b.jar)
+  await b.signIn()
+  const copy = browser()
+  for (const [k, v] of first) copy.jar.set(k, v)
+  assert.equal((await copy.post('/api/auth/token')).status, 401)
+  assert.equal((await b.post('/api/auth/token')).status, 200)
+  await b.post('/api/auth/logout')
+  assert.ok(![...redis.data.keys()].some((k) => /:auth$|:session:/.test(k)))
+})
+
+test('a state with unusual characters is refused, not an error', async () => {
+  const b = setUp().browser()
+  b.jar.set('topdoist_state', 'abcd')
+  assert.equal((await b.request('/api/auth/callback?code=good&state=abc%C3%A9')).headers.get('location'), '/?signin=expired')
+})
+
 test('settings: stored encrypted, per field, and the latest change wins', async () => {
   const { browser, redis, clock } = setUp()
   const [a, b] = [browser(), browser()]
@@ -192,6 +212,21 @@ test('settings: stored encrypted, per field, and the latest change wins', async 
   await send(a, 2, { hideSubtasks: { value: false, changedAt: t + 10 * HOUR } })
   clock.time += 1000
   assert.equal((await send(b, 3, { hideSubtasks: { value: true, changedAt: clock.time } })).values.hideSubtasks, true)
+})
+
+test('settings: an older change does not land on a newer one saved at the same moment', async () => {
+  const { browser, redis, clock } = setUp()
+  const [a, b] = [browser(), browser()]
+  await a.signIn()
+  await b.signIn()
+  const send = async (x, value, changedAt) =>
+    (await x.post('/api/settings', { since: 0, changes: { hideSubtasks: { value, changedAt } } })).json()
+  redis.afterCommand = async ([name]) => {
+    if (name !== 'HGETALL') return
+    redis.afterCommand = null
+    await send(b, true, clock.time - 10)
+  }
+  assert.equal((await send(a, false, clock.time - 50)).values.hideSubtasks, true)
 })
 
 test('settings: bad requests and signed-out browsers are refused', async () => {

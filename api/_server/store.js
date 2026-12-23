@@ -5,6 +5,18 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 
 const TIMEOUT_MS = 8000
 
+// Check-then-write steps the database runs as one, so nothing can change the
+// value in between. Each does nothing if it's no longer what we last read.
+export const DELETE_IF_SAME = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+export const SET_IF_SAME =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('set', KEYS[1], ARGV[2]) return 1 end return 0"
+// For a hash with a 'version' field: writes the fields and moves the version
+// on, and returns the whole hash. Nil if the version has already moved.
+export const HSET_IF_VERSION =
+  "if (redis.call('hget', KEYS[1], 'version') or '0') ~= ARGV[1] then return false end " +
+  "redis.call('hset', KEYS[1], unpack(ARGV, 2)) redis.call('hincrby', KEYS[1], 'version', 1) " +
+  "return redis.call('hgetall', KEYS[1])"
+
 export function createStore(config, fetchImpl = fetch) {
   async function post(path, body) {
     const res = await fetchImpl(`${config.redisUrl.replace(/\/$/, '')}${path}`, {
@@ -20,12 +32,14 @@ export function createStore(config, fetchImpl = fetch) {
 
   const key = Buffer.from(hkdfSync('sha256', config.appSecret, '', 'topdoist storage v1', 32))
 
+  const run = async (...command) => (await post('', command)).result
+
   return {
     key: (name) => `${config.keyPrefix}${name}`,
-
-    async run(...command) {
-      return (await post('', command)).result
-    },
+    run,
+    deleteIfSame: (name, was) => run('EVAL', DELETE_IF_SAME, 1, name, was),
+    setIfSame: async (name, was, next) => (await run('EVAL', SET_IF_SAME, 1, name, was, next)) === 1,
+    hsetIfVersion: (name, version, pairs) => run('EVAL', HSET_IF_VERSION, 1, name, String(version), ...pairs),
 
     // Runs the commands as one step that nothing else can interleave with.
     async runTogether(commands) {

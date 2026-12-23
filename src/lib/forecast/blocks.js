@@ -6,6 +6,8 @@
 // so it stays whole; a longer one splits into blocks, with the leftover
 // added to one of them (90 min at a 20-min minimum = 30 + 20 + 20 + 20).
 
+import { readJson, writeJson } from '../storage.js'
+
 const EPS = 1e-6
 
 // How days are compared when deciding where a task goes (the "Balance by"
@@ -141,17 +143,9 @@ export function normalizePlan(raw) {
 }
 
 export function loadPlan() {
-  try {
-    return normalizePlan(JSON.parse(localStorage.getItem(STORAGE_KEY)))
-  } catch {
-    return null
-  }
+  return normalizePlan(readJson(STORAGE_KEY))
 }
 
 export function savePlan(plan) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(plan))
-  } catch {
-    // ignore storage failures
-  }
+  writeJson(STORAGE_KEY, plan)
 }

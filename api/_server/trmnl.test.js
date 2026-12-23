@@ -89,6 +89,26 @@ test('keys: made, checked, replaced and deleted from Settings', async () => {
   assert.equal((await screen(undefined)).mode, 'error')
 })
 
+test('replacing or deleting the key while the screen is fetching sticks', async () => {
+  const { post, screen, key, redis } = await withKey()
+  const during = (action) => {
+    let result
+    redis.afterCommand = async ([name, k]) => {
+      if (name !== 'GET' || !k.endsWith(':trmnl')) return
+      redis.afterCommand = null
+      result = await post('/api/trmnl/key', { action })
+    }
+    return () => result
+  }
+  const replaced = during('create')
+  await screen(key)
+  assert.equal((await screen(key)).mode, 'error')
+  assert.equal((await screen(replaced().key)).mode, 'empty')
+  during('delete')
+  await screen(replaced().key)
+  assert.deepEqual(await post('/api/trmnl/key', { action: 'status' }), { exists: false })
+})
+
 test('keys can only be managed by a signed-in device on this site', async () => {
   const { request, signIn } = setUp()
   assert.equal((await request('/api/trmnl/key', { method: 'POST', body: { action: 'create' }, headers: { origin: ORIGIN } })).status, 401)

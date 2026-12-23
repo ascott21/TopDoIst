@@ -2,6 +2,8 @@
 // person; making a new one replaces the old. Only a hash of it is stored.
 import { randomToken, sha256 } from './store.js'
 
+const MAX_TRIES = 5
+
 const recordKey = (store, userId) => store.key(`user:${userId}:trmnl`)
 const lookupKey = (store, hash) => store.key(`trmnl:${hash}`)
 
@@ -40,12 +42,16 @@ export async function deleteTrmnlKey(store, userId) {
 
 // What the screen shows when TRMNL's own "Show" setting is empty.
 export async function setTrmnlShow(store, userId, show) {
-  const record = await readTrmnlKey(store, userId)
-  if (!record) return null
   const key = recordKey(store, userId)
-  const next = { ...record, show }
-  await store.run('SET', key, store.encrypt(next, key))
-  return next
+  // The screen may be noting when it last used the key; if so, look again.
+  for (let tries = 0; tries < MAX_TRIES; tries++) {
+    const text = await store.run('GET', key)
+    const record = text ? store.decrypt(text, key) : null
+    if (!record) return null
+    const next = { ...record, show }
+    if (await store.setIfSame(key, text, store.encrypt(next, key))) return next
+  }
+  throw new Error('The TRMNL key kept changing while being saved')
 }
 
 // { userId, record } for this key, or null.
@@ -54,10 +60,12 @@ export async function findTrmnlKeyOwner(store, secret, now) {
   const hash = sha256(secret)
   const userId = await store.run('GET', lookupKey(store, hash))
   if (!userId) return null
-  const record = await readTrmnlKey(store, userId)
+  const key = recordKey(store, userId)
+  const text = await store.run('GET', key)
+  const record = text ? store.decrypt(text, key) : null
   if (record?.hash !== hash) return null
   // "Last used" is shown in Settings; worth one write every 15 minutes.
-  const key = recordKey(store, userId)
-  await store.run('SET', key, store.encrypt({ ...record, lastUsedAt: now }, key)).catch(() => {})
+  // Skipped if the key was replaced, deleted or changed in the meantime.
+  await store.setIfSame(key, text, store.encrypt({ ...record, lastUsedAt: now }, key)).catch(() => {})
   return { userId: String(userId), record }
 }

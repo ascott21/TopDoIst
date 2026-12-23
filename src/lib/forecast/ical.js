@@ -22,6 +22,10 @@ function addCivilDays(c, n) {
 function weekdayOf(c) {
   return new Date(Date.UTC(c.y, c.m - 1, c.d)).getUTCDay() // 0 = Sunday
 }
+// Its midnight as if in UTC: a day's position in time, give or take a zone.
+function civilTime(c) {
+  return Date.UTC(c.y, c.m - 1, c.d)
+}
 function civilNum(c) {
   return c.y * 10000 + c.m * 100 + c.d
 }
@@ -380,10 +384,17 @@ export function expandCalendar(calendar, { rangeStart, rangeEnd, selfEmails = []
   }
 
   const lastCivil = civilFromUtc(new Date(rangeEnd + 86400000))
+  // Feeds go back years, and working out exact times (time zones) is the slow
+  // part, so anything clearly over before the range is skipped by its date.
+  // Two days' margin covers any time zone.
+  const isLongPast = (endDay) => endDay < rangeStart - 2 * 86400000
   const out = []
 
   for (const ev of calendar.events) {
     if (ev.status === 'CANCELLED') continue
+    const repeats = Boolean(ev.rrule) && !ev.recurrenceId
+    const startDay = civilTime(ev.start)
+    if (!repeats && isLongPast(ev.end ? Math.max(startDay, civilTime(ev.end)) : startDay + Math.max(0, ev.duration ?? 86400000))) continue
     const startInstant = dateValueToInstant(ev.start)
     let durationMs
     if (ev.end) durationMs = dateValueToInstant(ev.end) - startInstant
@@ -411,7 +422,7 @@ export function expandCalendar(calendar, { rangeStart, rangeEnd, selfEmails = []
       out.push({ ...base, id: `${ev.uid ?? summaryHash(base.summary)}@${start}`, start, end })
     }
 
-    if (!ev.rrule || ev.recurrenceId) {
+    if (!repeats) {
       push(ev.start)
       continue
     }
@@ -426,6 +437,7 @@ export function expandCalendar(calendar, { rangeStart, rangeEnd, selfEmails = []
     expandRule(ev.rrule, { y: ev.start.y, m: ev.start.m, d: ev.start.d }, lastCivil, (c) => {
       count++
       if (ev.rrule.count && count > ev.rrule.count) return false
+      if (isLongPast(civilTime(c) + durationMs)) return true
       const dv = { ...ev.start, y: c.y, m: c.m, d: c.d }
       const instant = dateValueToInstant(dv)
       if (untilNum !== null) {

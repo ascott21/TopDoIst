@@ -3,6 +3,8 @@
 // the current one-hour token from it and asks for the next before it runs
 // out. Who's signed in is decided by a cookie this code can't see.
 
+import { readJson, writeJson } from '../lib/storage.js'
+
 const CACHE_KEY = 'topdoist:session'
 // Renew with this long left. Shorter than the server's own margin.
 const MIN_LEFT_MS = 3 * 60 * 1000
@@ -19,22 +21,11 @@ export class SignedOutError extends Error {
 // Cached so a reload starts right away, and keeps working for a while even
 // if the server can't be reached.
 function readCache() {
-  try {
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY))
-    return cached?.accessToken && cached.user?.id && cached.expiresAt - Date.now() > MIN_LEFT_MS ? cached : null
-  } catch {
-    return null
-  }
+  const cached = readJson(CACHE_KEY)
+  return cached?.accessToken && cached.user?.id && cached.expiresAt - Date.now() > MIN_LEFT_MS ? cached : null
 }
 
-function writeCache(value) {
-  try {
-    if (value) localStorage.setItem(CACHE_KEY, JSON.stringify(value))
-    else localStorage.removeItem(CACHE_KEY)
-  } catch {
-    // ignore storage failures
-  }
-}
+const writeCache = (value) => writeJson(CACHE_KEY, value)
 
 export async function postToServer(path, body, options) {
   let res

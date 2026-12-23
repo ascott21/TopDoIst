@@ -22,10 +22,6 @@ export function addDays(date, n) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + n)
 }
 
-export function addDaysKey(key, n) {
-  return dayKey(addDays(keyToDate(key), n))
-}
-
 // Whole calendar days from a to b (both local midnights or keys).
 export function daysBetween(a, b) {
   const da = typeof a === 'string' ? keyToDate(a) : startOfDay(a)

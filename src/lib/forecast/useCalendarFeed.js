@@ -6,14 +6,18 @@ import { parseICS } from './ical'
 // and the Forecast is open) rather than on the 15-second Todoist poll.
 const REFRESH_MS = 10 * 60 * 1000
 
-export async function fetchCalendar(url) {
+async function fetchCalendar(url) {
   const res = await fetch('/api/ical', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }),
   })
   const text = await res.text()
-  if (!res.ok) throw new Error(text || `Calendar error (${res.status})`)
+  if (!res.ok) {
+    // The calendar's own problems come as text to show; the server's don't.
+    const isText = res.headers.get('content-type')?.startsWith('text/plain')
+    throw new Error((isText && text) || `TopDoist's server had a problem (${res.status}).`)
+  }
   return parseICS(text)
 }
 
