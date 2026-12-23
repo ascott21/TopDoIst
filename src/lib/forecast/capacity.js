@@ -25,9 +25,18 @@ function mergeIntervals(intervals) {
 // Returns one entry per day from `firstDay` for `dayCount` days:
 //   { key, date, isWorkday, workMinutes, meetingMinutes, gapMinutes,
 //     reservedMinutes, capacityHours, events: [{ ...occurrence, busy, reason }] }
-export function computeDayCapacities({ firstDay, dayCount, now, occurrences, settings }) {
+//
+// `classify` decides which events are busy; Look back passes its own.
+export function computeDayCapacities({
+  firstDay,
+  dayCount,
+  now,
+  occurrences,
+  settings,
+  classify = (occ) => classifyEvent(occ, settings),
+}) {
   const reservedPerDay = settings.reserves.reduce((sum, r) => sum + (Number(r.minutes) || 0), 0)
-  const classified = occurrences.map((occ) => ({ ...occ, ...classifyEvent(occ, { taskKeyword: settings.taskEventKeyword }) }))
+  const classified = occurrences.map((occ) => ({ ...occ, ...classify(occ) }))
   const days = []
 
   for (let i = 0; i < dayCount; i++) {

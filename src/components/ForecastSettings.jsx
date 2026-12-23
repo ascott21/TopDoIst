@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import SectionToggle from './SectionToggle'
+import FocusPhrases from './FocusPhrases'
+import NumberField from './NumberField'
 import ProjectFilter from './ProjectFilter'
 import { DEFAULT_FORECAST_SETTINGS, WEEKDAY_LABELS, forecastSelection } from '../lib/forecast/settings'
 import { formatMinutes } from '../lib/duration'
@@ -22,59 +24,6 @@ function Section({ id, title, action, collapsed, onToggle, children }) {
       <SectionToggle title={title} expanded={expanded} onToggle={() => onToggle(id)} extra={action} />
       {expanded && <div className="settings-section-body">{children}</div>}
     </section>
-  )
-}
-
-// A number box that saves as you type (whenever the text is a valid number
-// in range), so the forecast updates live and nothing depends on the box
-// losing focus — Safari doesn't move focus when you click a button like
-// Close, so a save-on-blur box could close without saving. A half-typed
-// value ("", "-", "1.") just waits; on blur it's clamped into range, or put
-// back if it isn't a number.
-function NumberField({ value, onCommit, min, max, step = 1, suffix, label, width = '4.5rem' }) {
-  const [draft, setDraft] = useState(String(value))
-  // Follow outside changes (e.g. Reset), but not while the draft already
-  // means the same number — that would eat a trailing "." mid-typing.
-  useEffect(() => {
-    setDraft((d) => (d.trim() !== '' && Number(d) === value ? d : String(value)))
-  }, [value])
-  const parse = (text) => {
-    const n = Number(text)
-    return text.trim() === '' || !Number.isFinite(n) ? null : n
-  }
-  const handleChange = (text) => {
-    setDraft(text)
-    const n = parse(text)
-    if (n !== null && n >= min && n <= max && n !== value) onCommit(n)
-  }
-  const commit = () => {
-    const n = parse(draft)
-    if (n === null) setDraft(String(value))
-    else {
-      const clamped = Math.min(max, Math.max(min, n))
-      if (clamped !== value) onCommit(clamped)
-      setDraft(String(clamped))
-    }
-  }
-  return (
-    <label className="fc-field">
-      <span>{label}</span>
-      <span className="fc-field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={min}
-          max={max}
-          step={step}
-          value={draft}
-          style={{ width }}
-          onChange={(e) => handleChange(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-        {suffix && <span className="fc-muted">{suffix}</span>}
-      </span>
-    </label>
   )
 }
 
@@ -168,16 +117,13 @@ export default function ForecastSettings({ open, onClose, settings, onChange, pr
             How your responses are found. Declined and "free" events don't count; tentative and unanswered
             ones do. Often not needed for Google (it names the calendar after your address).
           </span>
-          <label className="fc-field fc-field-wide">
-            <span>Task-time keyword</span>
-            <input
-              type="text"
-              value={settings.taskEventKeyword}
-              onChange={(e) => set({ taskEventKeyword: e.target.value })}
-            />
-          </label>
+          <div className="fc-field fc-field-wide">
+            <span>Focus blocks</span>
+          </div>
+          <FocusPhrases phrases={settings.focusPhrases} onChange={(focusPhrases) => set({ focusPhrases })} />
           <span className="weight-hint">
-            Events with this in the title are time you've blocked for tasks, so they don't take time away.
+            Events with any of these in the title are time you've blocked for tasks, so they don't take time away. Look
+            back uses the same list.
           </span>
         </Section>
 

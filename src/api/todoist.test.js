@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeTaskLabels, fetchActiveTasks, fetchCommentsForProject, fetchCurrentUserOnce, fetchProjects, RateLimitedError } from './todoist.js'
+import { changeTaskLabels, fetchActiveTasks, fetchCommentsForProject, fetchCompletionEvents, fetchCurrentUserOnce, fetchProjects, RateLimitedError } from './todoist.js'
 
 function fakeAuth(answer) {
   const requests = []
@@ -57,4 +57,22 @@ test('"too many requests" says how long to wait, when Todoist does', async () =>
   assert.equal(await wait({ error_extra: { retry_after: 40 } }), 40_000)
   assert.equal(await wait({}, { 'Retry-After': '7' }), 7000)
   assert.equal(await wait({}), null)
+})
+
+test('checked-off tasks come from the activity log, at most a year per request', async () => {
+  const { auth, requests } = fakeAuth(({ query }) => Response.json({ results: [{ id: query.get('date_from') }], next_cursor: null }))
+  const range = { from: new Date('2025-11-01T04:00:00Z'), to: new Date('2026-12-01T05:00:00Z') }
+  const events = await fetchCompletionEvents(auth, { projectId: 'p1', userId: 'u1', ...range })
+  assert.deepEqual(events.map((e) => e.id), requests.map((r) => r.query.get('date_from')))
+  assert.equal(requests.length, 2)
+  for (const { path, query } of requests) {
+    assert.equal(path, '/activities')
+    assert.deepEqual(
+      ['object_event_types', 'parent_project_id', 'initiator_id'].map((name) => query.get(name)),
+      ['item:completed', 'p1', 'u1'],
+    )
+  }
+  assert.equal(requests[0].query.get('date_from'), range.from.toISOString())
+  assert.equal(requests[1].query.get('date_from'), requests[0].query.get('date_to'))
+  assert.equal(requests[1].query.get('date_to'), range.to.toISOString())
 })

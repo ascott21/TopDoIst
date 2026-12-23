@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, dayKey, keyToDate } from '../lib/forecast/days'
 import { hitDays, lookupFamily, searchTasks, sessionBar, sessionPart } from '../lib/forecast/lookup'
-import { formatMinutes, formatTaskDuration } from '../lib/duration'
+import { formatHours, formatMinutes, formatRoundedHours, formatSignedHours, formatTaskDuration } from '../lib/duration'
 import { taskUrl, formatDue, formatProjectMeta, isOverdue } from '../lib/taskDisplay'
 import { readList, writeJson } from '../lib/storage'
 import CompleteCheckbox from './CompleteCheckbox'
@@ -17,22 +17,6 @@ const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month:
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-
-// 0.75 -> "45m", 1 -> "1h", 2.25 -> "2h 15m", to the nearest minute. Rounded
-// before choosing the format, so 59.7 minutes reads "1h", not "60m".
-function formatHours(h) {
-  if (!(h > 0.004)) return '0h'
-  return formatMinutes(Math.max(1, Math.round(h * 60)))
-}
-
-// For the overview (summary cards, week and day rows, crunches): to the
-// nearest 10 minutes, so it isn't full of odd minutes. A day's drop-down,
-// search results and hover tips stay exact. A few minutes reads "<10m", not "0h".
-function formatRoundedHours(h) {
-  if (!(h > 0.004)) return '0h'
-  const tens = Math.round((h * 60) / 10)
-  return tens === 0 ? '<10m' : formatMinutes(tens * 10)
-}
 
 function dayLabel(key, todayKey) {
   if (key === todayKey) return 'Today'
@@ -50,11 +34,6 @@ function rangeLabel(startKey, endKey) {
 function dueLabel(item, todayKey) {
   const day = item.dueKey === todayKey ? 'today' : DAY_FORMAT.format(keyToDate(item.dueKey))
   return item.due.date.length > 10 ? `${day} at ${TIME_FORMAT.format(new Date(item.due.date))}` : day
-}
-
-// Free time can go negative (overbooked): "−1h 30m".
-function formatSignedHours(h, format = formatHours) {
-  return h < -0.004 ? `−${format(-h)}` : format(h)
 }
 
 function TaskLink({ task, openInDesktopApp, className }) {
@@ -717,6 +696,7 @@ export default function ForecastView({
   sectionsById,
   selectedTaskId,
   onSelectTask,
+  onLookBack,
 }) {
   const selectedTask = selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null
   // The task searched for, and its open subtasks with it.
@@ -980,7 +960,7 @@ export default function ForecastView({
 
       <Legend showBuffer={showBuffer} />
       <Notes notes={notes} settings={settings} />
-      <CalendarFooter calendarState={calendarState} settings={settings} />
+      <CalendarFooter calendarState={calendarState} settings={settings} onLookBack={onLookBack} />
     </div>
   )
 }
@@ -988,7 +968,7 @@ export default function ForecastView({
 // Problems with the calendar show at the top, where they're seen first;
 // when it's fine, which calendar and when it was fetched sit in the footer
 // (CalendarFooter).
-function CalendarStatus({ calendarState, settings, onOpenSettings }) {
+export function CalendarStatus({ calendarState, settings, onOpenSettings }) {
   if (!settings.icalUrl) {
     return (
       <div className="fc-banner">
@@ -1015,13 +995,21 @@ function CalendarStatus({ calendarState, settings, onOpenSettings }) {
   return null
 }
 
-function CalendarFooter({ calendarState, settings }) {
-  if (!settings.icalUrl || calendarState.error || !calendarState.calendar) return null
+function CalendarFooter({ calendarState, settings, onLookBack }) {
+  const { calendar, error, loading, fetchedAt } = calendarState
   return (
-    <div className="fc-status">
-      Calendar{calendarState.calendar.name ? `: ${calendarState.calendar.name}` : ''} · updated{' '}
-      {TIME_FORMAT.format(calendarState.fetchedAt)}
-      {calendarState.loading && ' · refreshing…'}
+    <div className="fc-status fc-footer">
+      <span>
+        {settings.icalUrl && !error && calendar && (
+          <>
+            Calendar{calendar.name ? `: ${calendar.name}` : ''} · updated {TIME_FORMAT.format(fetchedAt)}
+            {loading && ' · refreshing…'}
+          </>
+        )}
+      </span>
+      <button type="button" className="link-button" onClick={onLookBack}>
+        Look back
+      </button>
     </div>
   )
 }

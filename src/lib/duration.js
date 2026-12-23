@@ -52,3 +52,24 @@ export function formatTaskDuration(task) {
   if (task.duration.unit === 'day') return `${Number(task.duration.amount)}d`
   return formatMinutes(minutes)
 }
+
+// 0.75 -> "45m", 1 -> "1h", 2.25 -> "2h 15m", to the nearest minute. Rounded
+// before choosing the format, so 59.7 minutes reads "1h", not "60m".
+export function formatHours(h) {
+  if (!(h > 0.004)) return '0h'
+  return formatMinutes(Math.max(1, Math.round(h * 60)))
+}
+
+// For the overview (summary cards, week and day rows, crunches): to the
+// nearest 10 minutes, so it isn't full of odd minutes. A day's drop-down,
+// search results and hover tips stay exact. A few minutes reads "<10m", not "0h".
+export function formatRoundedHours(h) {
+  if (!(h > 0.004)) return '0h'
+  const tens = Math.round((h * 60) / 10)
+  return tens === 0 ? '<10m' : formatMinutes(tens * 10)
+}
+
+// Free time can go negative (overbooked): "−1h 30m".
+export function formatSignedHours(h, format = formatHours) {
+  return h < -0.004 ? `−${format(-h)}` : format(h)
+}

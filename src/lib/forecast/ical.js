@@ -469,11 +469,16 @@ function summaryHash(s) {
   return `evt${h}`
 }
 
+// Whether a title has one of the phrases that mark time blocked for tasks.
+export function isFocusTitle(title, focusPhrases = []) {
+  const text = title.toLowerCase()
+  return focusPhrases.some((phrase) => phrase && text.includes(phrase.toLowerCase()))
+}
+
 // Whether an occurrence takes away work time, and why (for display).
 //   { busy: boolean, reason: string }
-export function classifyEvent(occ, { taskKeyword }) {
-  const keyword = (taskKeyword ?? '').trim().toLowerCase()
-  if (keyword && occ.summary.toLowerCase().includes(keyword)) return { busy: false, reason: 'task time' }
+export function classifyEvent(occ, { focusPhrases }) {
+  if (isFocusTitle(occ.summary, focusPhrases)) return { busy: false, reason: 'task time' }
   if (occ.status === 'CANCELLED') return { busy: false, reason: 'cancelled' }
   if (occ.partstat === 'DECLINED') return { busy: false, reason: 'declined' }
   if (occ.transp === 'TRANSPARENT') return { busy: false, reason: 'free' }

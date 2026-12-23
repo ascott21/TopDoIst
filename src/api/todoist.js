@@ -55,9 +55,10 @@ async function request(auth, path, { headers, ...init } = {}) {
   if (res.ok) return res
   if (res.status === 429) throw await rateLimited(res)
   if (auth.kind === 'token' && (res.status === 401 || res.status === 403)) {
-    throw new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
+    const err = new Error('Todoist rejected that API token. Double-check it under Settings > Integrations > Developer.')
+    throw Object.assign(err, { status: res.status })
   }
-  throw new Error(`Todoist API error (${res.status})`)
+  throw Object.assign(new Error(`Todoist API error (${res.status})`), { status: res.status })
 }
 
 async function requestPage(auth, path, cursor, params) {
@@ -87,6 +88,33 @@ export function fetchActiveTasks(auth) {
 
 export function fetchProjects(auth) {
   return fetchAllPages(auth, '/projects')
+}
+
+export function fetchArchivedProjects(auth) {
+  return fetchAllPages(auth, '/projects/archived')
+}
+
+// The activity log covers at most a year at a time.
+const MAX_LOG_DAYS = 360
+const DAY_MS = 86_400_000
+
+// The times you checked off a task in one project, from the activity log
+// (the list of completed tasks leaves out each repeat of a recurring task).
+// `from` and `to` are Dates; `to` isn't included. Works for archived projects.
+export async function fetchCompletionEvents(auth, { projectId, userId, from, to }) {
+  const events = []
+  for (let start = from.getTime(); start < to.getTime(); start += MAX_LOG_DAYS * DAY_MS) {
+    const end = Math.min(to.getTime(), start + MAX_LOG_DAYS * DAY_MS)
+    const page = await fetchAllPages(auth, '/activities', {
+      object_event_types: 'item:completed',
+      parent_project_id: projectId,
+      ...(userId ? { initiator_id: userId } : {}),
+      date_from: new Date(start).toISOString(),
+      date_to: new Date(end).toISOString(),
+    })
+    events.push(...page)
+  }
+  return events
 }
 
 export function fetchSections(auth) {
