@@ -396,6 +396,7 @@ export function buildForecast({
         task,
         dueKey: key,
         due,
+        startKey: dayKey(release), // first day it can be worked: its lead time, or after the previous repeat
         dueFrom: eff.dueFrom, // the parent its date came from, if any
         blockerIds: eff.blockerIds,
         occurrence: n,

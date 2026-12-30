@@ -221,6 +221,7 @@ function AllocRow({ item, hours, session, dayKeyOf, todayKey, open, onToggle, is
           <span>p{5 - (item.task.priority ?? 1)}</span>
           <SessionMarker item={item} session={session} label={words ?? 'whole task'} />
           {words && <span className="fc-part-words">{words}</span>}
+          {item.startKey > todayKey && <span>starts {dayLabel(item.startKey, todayKey)}</span>}
           {item.isAsap && !item.rolledOver ? (
             <span className="fc-tag fc-tag-red">overdue · {formatDue(item.due)}</span>
           ) : (
