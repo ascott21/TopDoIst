@@ -593,7 +593,8 @@ factor*; a saved factor of 1.25 becomes a 25% buffer.)
   it's due when the due day itself has no time for it (a hollow amber ring
   — due 8am Monday, planned Friday), or after it (a red "!" — overdue, or
   rolled over from a day that's over). Tap the space to the
-  right of a name (or its arrow) for the details: priority, due date, total time
+  right of a name (or its arrow) for the details: priority, start date (only
+  when it's after today), due date, total time
   ("30m total (default)" when it's using the default duration) and a small
   bar for a task split over several days — one segment per session, as wide
   as its share of the hours, this session dark, earlier ones light and later
